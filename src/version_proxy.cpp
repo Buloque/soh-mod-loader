@@ -84,13 +84,6 @@ void LoadPlugins() {
     candidates.insert(candidates.end(), packaged_plugins.begin(), packaged_plugins.end());
 
     const std::wstring game_directory_string = game_directory.wstring();
-    const std::wstring plugin_directory_string = plugin_directory.wstring();
-    const SohPluginContext context{
-        SOH_PLUGIN_API_VERSION,
-        game_directory_string.c_str(),
-        plugin_directory_string.c_str(),
-        &PluginLog,
-    };
 
     for (const auto& path : candidates) {
         HMODULE module = LoadLibraryW(path.c_str());
@@ -106,6 +99,14 @@ void LoadPlugins() {
             FreeLibrary(module);
             continue;
         }
+
+        const std::wstring plugin_directory_string = path.parent_path().wstring();
+        const SohPluginContext context{
+            SOH_PLUGIN_API_VERSION,
+            game_directory_string.c_str(),
+            plugin_directory_string.c_str(),
+            &PluginLog,
+        };
 
         bool initialized = false;
         __try {

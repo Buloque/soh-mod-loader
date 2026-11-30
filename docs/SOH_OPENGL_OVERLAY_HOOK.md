@@ -31,6 +31,6 @@ O plugin percorre as tabelas de importação dos módulos carregados para alcan�
 
 ## Compatibilidade
 
-Esta primeira implementação é específica de OpenGL/WGL. Ela deve ser testada com o backend OpenGL do SoH. Um backend DirectX/Vulkan exigiria outro hook e outra rotina de composição.
+O plugin também possui um caminho independente para DirectX 11: ele descobre `IDXGISwapChain::Present` (índice 8) através de um swap chain dummy oculto e compõe com Direct2D/DirectWrite no backbuffer real. O caminho OpenGL/WGL e seu watcher de módulos tardios permanecem ativos; Vulkan não é suportado.
 
 O desenho usa display lists `wglUseFontBitmapsW` e o pipeline imediato, por isso é um protótipo de validação, não ainda uma camada geral de ImGui.

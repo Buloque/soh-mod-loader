@@ -4,6 +4,7 @@ Esqueleto mínimo para um mod loader externo do Ship of Harkinian no Windows x64
 
 - `version.dll`: proxy que inicia um worker thread fora do `DllMain`, carrega a DLL real de `System32` e procura plugins em `./plugins/`;
 - `plugins/00_HelloWorld.dll`: plugin de teste com a API C estável `SohPluginInitialize`;
+- `plugins/01_VisibleNotification.dll`: overlay de notificação compatível com OpenGL/WGL e DirectX 11;
 - `include/soh_plugin_api.h`: contrato inicial entre o loader e os plugins;
 - `scripts/autorun/example.lua`: placeholder para a futura integração Lua/sol2.
 
@@ -41,7 +42,7 @@ build/package/
 4. Inicie o jogo normalmente.
 5. Verifique a saída de **DebugView** ou de um depurador: o loader deve registrar que carregou `System32\\version.dll` e `00_HelloWorld.dll`.
 
-O loader não intercepta ainda nenhuma função do SoH. A resolução de símbolos, MinHook, structs espelhadas e Lua/sol2 ficam para as próximas fases.
+O loader não intercepta ainda nenhuma função de gameplay do SoH. O plugin de notificação intercepta as apresentações OpenGL/WGL e DirectX 11 sem exigir recompilar o jogo.
 
 ## Relatório técnico
 

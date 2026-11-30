@@ -99,7 +99,16 @@ target_compile_definitions(visible_notification_plugin PRIVATE
     _UNICODE
 )
 target_compile_options(visible_notification_plugin PRIVATE /W4 /EHsc /permissive-)
-target_link_libraries(visible_notification_plugin PRIVATE soh_plugin_api opengl32 gdi32 psapi)
+target_link_libraries(visible_notification_plugin PRIVATE
+    soh_plugin_api
+    opengl32
+    gdi32
+    psapi
+    d3d11
+    dxgi
+    d2d1
+    dwrite
+)
 
 add_custom_target(package ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/package/scripts/autorun"

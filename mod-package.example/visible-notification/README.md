@@ -1,6 +1,6 @@
-# Visible Notification Test — OpenGL in-process overlay
+# Visible Notification Test — OpenGL/DirectX 11 in-process overlay
 
-Este pacote instala um hook de `wglSwapBuffers` dentro do processo do SoH e desenha uma notificação diretamente no frame OpenGL antes da apresentação.
+Este pacote instala hooks dentro do processo do SoH e desenha uma notificação diretamente no frame antes da apresentação. Há suporte para OpenGL/WGL (`wglSwapBuffers`) e DirectX 11 (`IDXGISwapChain::Present`).
 
 ## Como funciona
 
@@ -10,6 +10,8 @@ Este pacote instala um hook de `wglSwapBuffers` dentro do processo do SoH e dese
 - substitui as entradas de `wglSwapBuffers` por um trampoline do plugin;
 - desenha um painel e texto usando o contexto OpenGL atual;
 - chama a função original para apresentar o frame.
+
+No caminho DirectX 11, o plugin cria um swap chain dummy oculto apenas para localizar `Present`, instala um trampoline x64 no endereço da implementação e cria o painel com Direct2D/DirectWrite sobre o backbuffer DXGI real.
 
 Essa versão não cria uma janela Win32 separada e não exige recompilar o SoH.
 
@@ -33,14 +35,15 @@ Pasta_do_SoH/
     └── soh-visible-notification-mod.zip
 ```
 
-4. Execute o jogo usando o backend OpenGL.
+4. Execute o jogo usando o backend OpenGL ou DirectX 11.
 
 A mensagem `Mod externo carregado com sucesso` aparecerá dentro do frame do jogo, no canto superior direito, por aproximadamente 10 segundos.
 
 ## Compatibilidade e segurança
 
-- esta build é específica para o caminho OpenGL/WGL;
+- esta build suporta os caminhos OpenGL/WGL e DirectX 11;
 - se `wglSwapBuffers` não for encontrado, o plugin se desativa sem fechar o jogo;
+- se DirectX 11 não estiver disponível, o hook OpenGL continua funcionando sem alteração;
 - o hook mantém uma guarda contra recursão;
 - estados básicos do OpenGL são salvos e restaurados;
 - o plugin não acessa `PlayState`, `Player` ou offsets internos do SoH.

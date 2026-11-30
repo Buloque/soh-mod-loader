@@ -455,10 +455,10 @@ void UpdateDxPanelInteraction(float width, float height, float& left, float& top
 void DrawDx11Panel(IDXGISwapChain* swap_chain) {
     if (!EnsureDxResources(swap_chain) || !g_dx_use_native_fallback) return;
     const float width = static_cast<float>(g_dx_resource_width), height = static_cast<float>(g_dx_resource_height);
-    const float top = 28.0f;
-    const float right = (std::max)(0.0f, width - 28.0f);
-    const float left = (std::max)(0.0f, right - (std::min)(g_dx_panel_width, width));
-    const float bottom = (std::min)(height, top + g_dx_panel_height);
+    float top = 28.0f;
+    float right = (std::max)(0.0f, width - 28.0f);
+    float left = (std::max)(0.0f, right - (std::min)(g_dx_panel_width, width));
+    float bottom = (std::min)(height, top + g_dx_panel_height);
     UpdateDxPanelInteraction(width, height, left, top, right, bottom);
     const float x0 = left / width * 2.0f - 1.0f, x1 = right / width * 2.0f - 1.0f;
     const float y0 = 1.0f - top / height * 2.0f, y1 = 1.0f - bottom / height * 2.0f;

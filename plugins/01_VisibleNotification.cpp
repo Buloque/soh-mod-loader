@@ -457,16 +457,6 @@ void DrawDxNotification(IDXGISwapChain* swap_chain) {
     }
 }
 
-bool DrawDxNotificationGuarded(IDXGISwapChain* swap_chain) {
-    __try {
-        DrawDxNotification(swap_chain);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        Log(L"DX11: exceção SEH durante o desenho; overlay desabilitado neste frame.");
-        return false;
-    }
-}
-
 HRESULT STDMETHODCALLTYPE HookedPresent(IDXGISwapChain* swap_chain, UINT sync_interval, UINT flags) {
     if (!g_dx_hook_installed || !g_dx_original_present) return E_FAIL;
     if (!g_inside_hook) {
@@ -478,7 +468,7 @@ HRESULT STDMETHODCALLTYPE HookedPresent(IDXGISwapChain* swap_chain, UINT sync_in
             g_dx_notification_started = true;
             g_dx_show_until = GetTickCount64() + 10000;
         }
-        DrawDxNotificationGuarded(swap_chain);
+        DrawDxNotification(swap_chain);
         g_inside_hook = false;
     }
     return g_dx_original_present(swap_chain, sync_interval, flags);

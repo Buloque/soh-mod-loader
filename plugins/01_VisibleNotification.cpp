@@ -12,8 +12,10 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <iterator>
 #include <mutex>
+#include <string>
 #include <thread>
 
 #include "soh_plugin_api.h"
@@ -41,6 +43,10 @@ bool g_dx_notification_started = false;
 ULONGLONG g_dx_show_until = 0;
 std::thread g_module_watcher;
 thread_local bool g_inside_hook = false;
+std::mutex g_log_mutex;
+std::wofstream g_log_file;
+std::atomic_uint64_t g_dx_present_count{0};
+std::atomic_uint64_t g_gl_present_count{0};
 
 std::mutex g_dx_hook_mutex;
 std::atomic_bool g_dx_hook_installed{false};
@@ -58,6 +64,33 @@ IDWriteTextFormat* g_dwrite_format = nullptr;
 
 BOOL WINAPI HookedWglSwapBuffers(HDC dc);
 HRESULT STDMETHODCALLTYPE HookedPresent(IDXGISwapChain* swap_chain, UINT sync_interval, UINT flags);
+
+void Log(const std::wstring& message) {
+    std::lock_guard lock(g_log_mutex);
+    if (!g_log_file.is_open()) {
+        wchar_t temp_path[MAX_PATH]{};
+        const DWORD length = GetTempPathW(static_cast<DWORD>(std::size(temp_path)), temp_path);
+        if (length > 0 && length < std::size(temp_path)) {
+            g_log_file.open(std::wstring(temp_path) + L"soh-visible-notification.log", std::ios::out | std::ios::app);
+        }
+    }
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    wchar_t prefix[64]{};
+    swprintf_s(prefix, L"[%04u-%02u-%02u %02u:%02u:%02u.%03u] ", now.wYear, now.wMonth, now.wDay,
+               now.wHour, now.wMinute, now.wSecond, now.wMilliseconds);
+    if (g_log_file.is_open()) {
+        g_log_file << prefix << message << L"\n";
+        g_log_file.flush();
+    }
+    OutputDebugStringW((std::wstring(prefix) + message + L"\n").c_str());
+}
+
+void LogHRESULT(const wchar_t* label, HRESULT hr) {
+    wchar_t buffer[128]{};
+    swprintf_s(buffer, L"%s: HRESULT=0x%08lX", label, static_cast<unsigned long>(hr));
+    Log(buffer);
+}
 
 bool PatchModuleImports(HMODULE module, bool install) {
     if (!module || !g_original_swap_buffers) return false;
@@ -209,6 +242,9 @@ HRESULT STDMETHODCALLTYPE HookedPresent(IDXGISwapChain* swap_chain, UINT sync_in
     if (!g_dx_hook_installed || !g_dx_original_present) return E_FAIL;
     if (!g_inside_hook) {
         g_inside_hook = true;
+        const auto frame = ++g_dx_present_count;
+        if (frame == 1) Log(L"DX11 Present interceptado pela primeira vez.");
+        if ((frame % 300) == 0) Log(L"DX11 Present continua ativo; frames=" + std::to_wstring(frame));
         if (!g_dx_notification_started) {
             g_dx_notification_started = true;
             g_dx_show_until = GetTickCount64() + 10000;
@@ -271,12 +307,18 @@ LRESULT CALLBACK DummyWindowProc(HWND window, UINT message, WPARAM wparam, LPARA
 
 bool InitializeDxHook() {
     HMODULE d3d11 = LoadLibraryW(L"d3d11.dll");
-    if (!d3d11) return false;
+    if (!d3d11) {
+        Log(L"DX11: LoadLibrary(d3d11.dll) falhou; erro=" + std::to_wstring(GetLastError()));
+        return false;
+    }
     const wchar_t* class_name = L"SoHModLoaderDx11DummyWindow";
     WNDCLASSW wc{}; wc.lpfnWndProc = DummyWindowProc; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = class_name;
     RegisterClassW(&wc);
     HWND window = CreateWindowExW(WS_EX_TOOLWINDOW, class_name, L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, wc.hInstance, nullptr);
-    if (!window) return false;
+    if (!window) {
+        Log(L"DX11: CreateWindowEx da janela dummy falhou; erro=" + std::to_wstring(GetLastError()));
+        return false;
+    }
     DXGI_SWAP_CHAIN_DESC desc{};
     desc.BufferCount = 1; desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM; desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     desc.OutputWindow = window; desc.SampleDesc.Count = 1; desc.Windowed = TRUE; desc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
@@ -284,7 +326,9 @@ bool InitializeDxHook() {
     D3D_FEATURE_LEVEL feature_level{};
     const HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0,
                                                        D3D11_SDK_VERSION, &desc, &swap_chain, &device, &feature_level, &context);
+    LogHRESULT(L"DX11: D3D11CreateDeviceAndSwapChain", hr);
     bool installed = SUCCEEDED(hr) && swap_chain && InstallDxHook(swap_chain);
+    Log(installed ? L"DX11: Present encontrado na vtable dummy." : L"DX11: não foi possível instalar o trampoline de Present.");
     if (context) context->Release(); if (device) device->Release(); if (swap_chain) swap_chain->Release();
     DestroyWindow(window); UnregisterClassW(class_name, wc.hInstance);
     return installed;
@@ -293,6 +337,9 @@ bool InitializeDxHook() {
 BOOL WINAPI HookedWglSwapBuffers(HDC dc) {
     if (!g_inside_hook && g_enabled) {
         g_inside_hook = true;
+        const auto frame = ++g_gl_present_count;
+        if (frame == 1) Log(L"OpenGL wglSwapBuffers interceptado pela primeira vez.");
+        if ((frame % 300) == 0) Log(L"OpenGL wglSwapBuffers continua ativo; frames=" + std::to_wstring(frame));
         if (!g_notification_started) { g_notification_started = true; g_show_until = GetTickCount64() + 10000; }
         DrawNotification(dc);
         g_inside_hook = false;
@@ -304,16 +351,24 @@ BOOL WINAPI HookedWglSwapBuffers(HDC dc) {
 
 extern "C" __declspec(dllexport) bool SohPluginInitialize(const SohPluginContext* context) {
     if (!context || context->api_version != SOH_PLUGIN_API_VERSION || !context->log) return false;
+    Log(L"Inicializando plugin de diagnóstico OpenGL/DX11.");
     HMODULE opengl = GetModuleHandleW(L"opengl32.dll");
     if (!opengl) opengl = LoadLibraryW(L"opengl32.dll");
     g_original_swap_buffers = reinterpret_cast<WglSwapBuffersFn>(opengl ? GetProcAddress(opengl, "wglSwapBuffers") : nullptr);
-    if (!g_original_swap_buffers) context->log(L"OpenGL overlay disabled: wglSwapBuffers was not found.");
+    if (!g_original_swap_buffers) {
+        Log(L"OpenGL: wglSwapBuffers não foi encontrado.");
+        context->log(L"OpenGL overlay disabled: wglSwapBuffers was not found.");
+    } else {
+        Log(L"OpenGL: wglSwapBuffers encontrado.");
+    }
     g_stop_watcher = false;
     if (g_original_swap_buffers) {
         g_enabled = PatchAllLoadedModules(true);
+        Log(g_enabled ? L"OpenGL: hook instalado em pelo menos um módulo." : L"OpenGL: nenhuma IAT foi alterada ainda; watcher iniciado.");
         g_module_watcher = std::thread(WatchForLateLoadedModules);
     }
     const bool dx11_installed = InitializeDxHook();
+    Log(dx11_installed ? L"DX11: hook Present instalado." : L"DX11: hook Present não foi instalado.");
     context->log(dx11_installed ? L"01_VisibleNotification.dll installed OpenGL and DirectX 11 overlay hooks."
                                 : L"DirectX 11 overlay unavailable; continuing with OpenGL when available.");
     // The overlay is optional: failure to expose either graphics backend must
@@ -322,6 +377,7 @@ extern "C" __declspec(dllexport) bool SohPluginInitialize(const SohPluginContext
 }
 
 extern "C" __declspec(dllexport) void SohPluginShutdown() {
+    Log(L"Encerrando plugin de diagnóstico.");
     g_enabled = false;
     g_stop_watcher = true;
     if (g_module_watcher.joinable()) g_module_watcher.join();
@@ -330,4 +386,7 @@ extern "C" __declspec(dllexport) void SohPluginShutdown() {
     ReleaseDxResources();
     g_font_base = 0; g_notification_started = false; g_dx_notification_started = false;
     g_show_until = 0; g_dx_show_until = 0; g_original_swap_buffers = nullptr;
+    Log(L"Plugin encerrado.");
+    std::lock_guard lock(g_log_mutex);
+    if (g_log_file.is_open()) g_log_file.close();
 }

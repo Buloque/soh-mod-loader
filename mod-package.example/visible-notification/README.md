@@ -39,6 +39,16 @@ Pasta_do_SoH/
 
 A mensagem `Mod externo carregado com sucesso` deve permanecer dentro do frame do jogo, no canto superior direito, enquanto o hook estiver ativo.
 
+## Log de diagnóstico
+
+Depois de executar o jogo, abra:
+
+```text
+%TEMP%\soh-visible-notification.log
+```
+
+Envie esse arquivo completo para verificar se o plugin foi carregado, se a swap chain DX11 foi criada e se algum `Present` ou `wglSwapBuffers` foi interceptado. O arquivo é atualizado durante a execução e pode ser copiado depois de fechar o jogo.
+
 ## Compatibilidade e segurança
 
 - esta build suporta os caminhos OpenGL/WGL e DirectX 11;

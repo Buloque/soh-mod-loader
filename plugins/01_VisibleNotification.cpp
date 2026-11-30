@@ -89,7 +89,9 @@ bool PatchAllLoadedModules(bool install) {
         return false;
     }
 
-    const DWORD count = (std::min)(bytes_needed / sizeof(HMODULE), static_cast<DWORD>(std::size(modules)));
+    const DWORD module_count = static_cast<DWORD>(bytes_needed / sizeof(HMODULE));
+    const DWORD module_capacity = static_cast<DWORD>(std::size(modules));
+    const DWORD count = (std::min)(module_count, module_capacity);
     bool patched = false;
     for (DWORD index = 0; index < count; ++index) {
         patched = PatchModuleImports(modules[index], install) || patched;

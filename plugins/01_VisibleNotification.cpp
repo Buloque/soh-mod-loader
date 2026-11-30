@@ -89,6 +89,8 @@ POINT g_dx_resize_start{};
 POINT g_dx_drag_start{};
 float g_dx_resize_start_width = 360.0f;
 float g_dx_resize_start_height = 82.0f;
+float g_dx_resize_start_right = 0.0f;
+float g_dx_resize_start_top = 28.0f;
 float g_dx_drag_start_left = -1.0f;
 float g_dx_drag_start_top = 28.0f;
 float g_dx_panel_left = -1.0f;
@@ -411,6 +413,8 @@ void UpdateDxPanelInteraction(float width, float height, float& left, float& top
         g_dx_resize_start = cursor;
         g_dx_resize_start_width = g_dx_panel_width;
         g_dx_resize_start_height = g_dx_panel_height;
+        g_dx_resize_start_right = right;
+        g_dx_resize_start_top = top;
     } else if (pressed && inside) {
         g_dx_panel_dragging = true;
         g_dx_panel_drag_moved = false;
@@ -426,6 +430,10 @@ void UpdateDxPanelInteraction(float width, float height, float& left, float& top
                 static_cast<float>(cursor.y - g_dx_resize_start.y));
             g_dx_panel_width = (std::min)(g_dx_panel_width, (std::max)(180.0f, width - 56.0f));
             g_dx_panel_height = (std::min)(g_dx_panel_height, (std::max)(60.0f, height - 40.0f));
+            // A alça fica no canto inferior esquerdo: o lado direito e o
+            // topo permanecem fixos enquanto somente esquerda/baixo mudam.
+            g_dx_panel_left = g_dx_resize_start_right - g_dx_panel_width;
+            g_dx_panel_top = g_dx_resize_start_top;
         } else {
             g_dx_panel_resizing = false;
         }

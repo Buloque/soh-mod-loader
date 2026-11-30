@@ -37,7 +37,7 @@ Pasta_do_SoH/
 
 4. Execute o jogo usando o backend DirectX 11. O teste atual é somente para DX11; o caminho OpenGL permanece experimental.
 
-O painel azul deve permanecer dentro do frame do jogo, no canto superior direito, enquanto o hook estiver ativo. Clique sem mover para alternar seu tamanho. Arraste o corpo para movê-lo e a alça clara no canto inferior esquerdo para redimensioná-lo.
+O painel azul deve permanecer dentro do frame do jogo, no canto superior direito, enquanto o hook estiver ativo. Clique sem mover para alternar seu tamanho. Arraste o corpo para movê-lo e a alça clara no canto inferior esquerdo para redimensioná-lo; durante esse redimensionamento, a âncora direita e o topo permanecem estáveis.
 
 ### Outras sobreposições
 

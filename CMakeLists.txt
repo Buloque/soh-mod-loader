@@ -48,6 +48,7 @@ target_link_libraries(version_proxy PRIVATE soh_plugin_api)
 
 add_library(miniz STATIC
     third_party/miniz/miniz.c
+    third_party/miniz/miniz_zip.c
 )
 target_include_directories(miniz PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz"

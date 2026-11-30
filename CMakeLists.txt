@@ -103,6 +103,7 @@ target_link_libraries(visible_notification_plugin PRIVATE
     soh_plugin_api
     opengl32
     gdi32
+    user32
     psapi
     d3d11
     d3dcompiler

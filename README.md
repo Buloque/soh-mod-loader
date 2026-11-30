@@ -4,8 +4,7 @@ Esqueleto mínimo para um mod loader externo do Ship of Harkinian no Windows x64
 
 - `version.dll`: proxy que inicia um worker thread fora do `DllMain`, carrega a DLL real de `System32` e procura plugins em `./plugins/`;
 - `plugins/00_HelloWorld.dll`: plugin de teste com a API C estável `SohPluginInitialize`;
-- `plugins/01_VisibleNotification.dll`: overlay de notificação compatível com OpenGL/WGL e DirectX 11;
-- `plugins/02_InputDiagnostic.dll`: diagnóstico observacional de teclado, mouse, foco da janela e DPI via Win32/DXGI;
+- `plugins/01_VisibleNotification.dll`: overlay de notificação DX11 e input-probe observador;
 - `include/soh_plugin_api.h`: contrato inicial entre o loader e os plugins;
 - `scripts/autorun/example.lua`: placeholder para a futura integração Lua/sol2.
 
@@ -31,8 +30,7 @@ O layout de pacote será criado em `build/package/`:
 build/package/
 ├── version.dll
 ├── plugins/
-│   ├── 00_HelloWorld.dll
-│   └── 02_InputDiagnostic.dll
+│   └── 00_HelloWorld.dll
 └── scripts/autorun/example.lua
 ```
 
@@ -46,7 +44,11 @@ build/package/
 
 O loader não intercepta ainda nenhuma função de gameplay do SoH. O plugin de notificação intercepta as apresentações OpenGL/WGL e DirectX 11 sem exigir recompilar o jogo; para o teste atual, somente o caminho DX11 deve ser usado.
 
-O `02_InputDiagnostic.dll` é deliberadamente somente leitura: ele registra `WM_KEYDOWN/UP`, `WM_CHAR`, movimento/cliques/roda do mouse, foco, captura, `WM_DPICHANGED` e probes periódicos de DPI/tamanho depois de descobrir `OutputWindow` no `IDXGISwapChain`. O log fica em `logs\\input-diagnostic\\input-diagnostic.jsonl` dentro do diretório do jogo. Ele não chama `SendInput`/`PostMessage`, não altera `WPARAM`/`LPARAM` e não acessa estruturas internas do SoH. O roteiro de validação está em [`docs/INPUT_DIAGNOSTIC.md`](docs/INPUT_DIAGNOSTIC.md).
+### Input-probe experimental
+
+O mesmo plugin inclui um `input-probe` somente observador. Na primeira chamada de `Present`, ele identifica a janela real informada pela swap chain DX11, registra título/classe/`HWND`, instala uma subclassificação temporária do `WndProc` e sempre encaminha a mensagem ao procedimento original. Ele registra `WM_KEYDOWN/UP`, `WM_SYSKEYDOWN/UP`, `WM_CHAR`, movimento e botões do mouse, roda, foco, `WM_ACTIVATEAPP`, `WM_SIZE` e `WM_DPICHANGED`. A cada frame também faz polling limitado de `GetAsyncKeyState` para mouse, modificadores, WASD, espaço, Escape e Enter.
+
+O probe não consome mensagens, não injeta botões virtuais, não acessa `PlayState` e não altera menus ou gameplay. Os registros incluem a resolução do cliente, resolução do backbuffer, escala física/lógica, DPI e se a janela está em primeiro plano. O objetivo é validar a entrada dentro do processo antes do port do `vanilla-mouse-keyboard`.
 
 Quando o swap chain DirectX 11 usa `DXGI_FORMAT_R8G8B8A8_UNORM` (28), o plugin usa um fallback nativo D3D11: ele obtém o device/context do swap chain, cria um render-target view, shaders mínimos e desenha uma HUD azul persistente no canto superior direito antes de `Present`. A HUD contém texto bitmap de teste, botão `TEST/ON`, slider percentual e contador de frames para debug. O painel pode ser arrastado pelo corpo para mudar de posição; um clique sem movimento alterna entre o tamanho compacto e o expandido; a alça clara no canto inferior esquerdo permite redimensionamento manual mantendo a âncora direita e o topo estáveis. A interação converte pixels lógicos do mouse para a resolução física do backbuffer e a restauração inclui todos os render targets do contexto. Os recursos ligados ao backbuffer são liberados após cada `Present`, e o redimensionamento da janela foi validado sem crash. Sobreposições que também fazem hook inline do mesmo `Present` ainda podem conflitar conforme a ordem de instalação. Em formatos compatíveis, o caminho D2D continua sendo usado quando sua criação funciona. O caminho OpenGL/WGL permanece experimental e não faz parte do teste atual.
 

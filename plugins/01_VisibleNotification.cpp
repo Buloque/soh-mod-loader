@@ -53,6 +53,19 @@ std::wstring g_log_path;
 std::atomic_uint64_t g_dx_present_count{0};
 std::atomic_uint64_t g_gl_present_count{0};
 
+// Input-probe: somente observa a janela real do jogo e encadeia o WndProc
+// original. Nenhum evento é consumido ou convertido em botão virtual nesta
+// etapa.
+std::mutex g_input_probe_mutex;
+HWND g_input_probe_window = nullptr;
+WNDPROC g_input_probe_original_wndproc = nullptr;
+std::atomic_bool g_input_probe_installed{false};
+ULONGLONG g_input_probe_last_move_log = 0;
+ULONGLONG g_input_probe_last_async_log = 0;
+POINT g_input_probe_last_move{-1, -1};
+std::array<SHORT, 12> g_input_probe_async_state{};
+bool g_input_probe_async_initialized = false;
+
 std::mutex g_dx_hook_mutex;
 std::atomic_bool g_dx_hook_installed{false};
 void* g_dx_present_target = nullptr;
@@ -151,6 +164,181 @@ void LogHRESULT(const wchar_t* label, HRESULT hr) {
     wchar_t buffer[128]{};
     swprintf_s(buffer, L"%s: HRESULT=0x%08lX", label, static_cast<unsigned long>(hr));
     Log(buffer);
+}
+
+std::wstring WindowDescription(HWND window) {
+    if (!window || !IsWindow(window)) return L"hwnd=null";
+    wchar_t title[256]{};
+    wchar_t class_name[256]{};
+    GetWindowTextW(window, title, static_cast<int>(std::size(title)));
+    GetClassNameW(window, class_name, static_cast<int>(std::size(class_name)));
+    return L"hwnd=" + std::to_wstring(reinterpret_cast<std::uintptr_t>(window)) +
+           L" title=\"" + title + L"\" class=\"" + class_name + L"\"";
+}
+
+void LogInputProbeWindowMetrics(HWND window, UINT backbuffer_width = 0, UINT backbuffer_height = 0) {
+    if (!window || !IsWindow(window)) return;
+    RECT client{};
+    if (!GetClientRect(window, &client)) return;
+    const LONG client_width = client.right - client.left;
+    const LONG client_height = client.bottom - client.top;
+    const UINT dpi = GetDpiForWindow(window);
+    wchar_t message[512]{};
+    swprintf_s(message, L"INPUT_PROBE metrics %s client=%ldx%ld backbuffer=%ux%u scale=%.4fx%.4f dpi=%u foreground=%s",
+                WindowDescription(window).c_str(), client_width, client_height,
+                backbuffer_width, backbuffer_height,
+                client_width > 0 ? static_cast<double>(backbuffer_width) / client_width : 0.0,
+                client_height > 0 ? static_cast<double>(backbuffer_height) / client_height : 0.0,
+                dpi, GetForegroundWindow() == window ? L"yes" : L"no");
+    Log(message);
+}
+
+void LogInputProbeAsyncState() {
+    if (!g_input_probe_window || !IsWindow(g_input_probe_window)) return;
+    constexpr std::array<int, 12> keys{VK_LBUTTON, VK_RBUTTON, VK_SHIFT, VK_CONTROL, VK_MENU,
+                                       'W', 'A', 'S', 'D', VK_SPACE, VK_ESCAPE, VK_RETURN};
+    std::array<SHORT, keys.size()> current{};
+    bool changed = !g_input_probe_async_initialized;
+    for (size_t index = 0; index < keys.size(); ++index) {
+        current[index] = GetAsyncKeyState(keys[index]);
+        if (g_input_probe_async_initialized &&
+            ((current[index] & 0x8000) != (g_input_probe_async_state[index] & 0x8000))) changed = true;
+    }
+    if (changed) {
+        std::wstring message = L"INPUT_PROBE async";
+        for (size_t index = 0; index < keys.size(); ++index) {
+            message += L" vk=" + std::to_wstring(keys[index]) +
+                       L":" + (((current[index] & 0x8000) != 0) ? L"down" : L"up");
+        }
+        Log(message);
+    }
+    g_input_probe_async_state = current;
+    g_input_probe_async_initialized = true;
+}
+
+LRESULT CALLBACK InputProbeWndProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    const ULONGLONG now = GetTickCount64();
+    switch (message) {
+    case WM_KEYDOWN:
+    case WM_SYSKEYDOWN:
+        Log(L"INPUT_PROBE key-down message=" + std::to_wstring(message) +
+            L" vk=" + std::to_wstring(static_cast<unsigned long long>(wparam)) +
+            L" repeat=" + (((lparam & (1LL << 30)) != 0) ? L"yes" : L"no"));
+        break;
+    case WM_KEYUP:
+    case WM_SYSKEYUP:
+        Log(L"INPUT_PROBE key-up message=" + std::to_wstring(message) +
+            L" vk=" + std::to_wstring(static_cast<unsigned long long>(wparam)));
+        break;
+    case WM_CHAR:
+        Log(L"INPUT_PROBE char code=" + std::to_wstring(static_cast<unsigned long long>(wparam)));
+        break;
+    case WM_MOUSEMOVE: {
+        const POINT point{static_cast<short>(LOWORD(lparam)), static_cast<short>(HIWORD(lparam))};
+        if ((point.x != g_input_probe_last_move.x || point.y != g_input_probe_last_move.y) &&
+            (now - g_input_probe_last_move_log >= 100)) {
+            Log(L"INPUT_PROBE mouse-move client=" + std::to_wstring(point.x) + L"," + std::to_wstring(point.y));
+            g_input_probe_last_move = point;
+            g_input_probe_last_move_log = now;
+        }
+        break;
+    }
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_RBUTTONDOWN:
+    case WM_RBUTTONUP:
+    case WM_MBUTTONDOWN:
+    case WM_MBUTTONUP:
+        Log(L"INPUT_PROBE mouse-button message=" + std::to_wstring(message) +
+            L" client=" + std::to_wstring(static_cast<short>(LOWORD(lparam))) + L"," +
+            std::to_wstring(static_cast<short>(HIWORD(lparam))));
+        break;
+    case WM_MOUSEWHEEL:
+        Log(L"INPUT_PROBE mouse-wheel delta=" +
+            std::to_wstring(static_cast<short>(HIWORD(wparam))) + L" screen=" +
+            std::to_wstring(static_cast<short>(LOWORD(lparam))) + L"," +
+            std::to_wstring(static_cast<short>(HIWORD(lparam))));
+        break;
+    case WM_SETFOCUS:
+        Log(L"INPUT_PROBE focus gained");
+        break;
+    case WM_KILLFOCUS:
+        Log(L"INPUT_PROBE focus lost");
+        break;
+    case WM_ACTIVATEAPP:
+        Log(L"INPUT_PROBE activate-app=" + std::wstring(wparam ? L"yes" : L"no"));
+        break;
+    case WM_SIZE:
+        Log(L"INPUT_PROBE WM_SIZE type=" + std::to_wstring(static_cast<unsigned long long>(wparam)) +
+            L" client=" + std::to_wstring(LOWORD(lparam)) + L"x" + std::to_wstring(HIWORD(lparam)));
+        break;
+    case WM_DPICHANGED:
+        Log(L"INPUT_PROBE WM_DPICHANGED dpi=" + std::to_wstring(LOWORD(wparam)) +
+            L"x" + std::to_wstring(HIWORD(wparam)));
+        break;
+    default:
+        break;
+    }
+
+    WNDPROC original = nullptr;
+    {
+        std::lock_guard lock(g_input_probe_mutex);
+        original = g_input_probe_original_wndproc;
+    }
+    return original ? CallWindowProcW(original, window, message, wparam, lparam)
+                    : DefWindowProcW(window, message, wparam, lparam);
+}
+
+bool InstallInputProbe(HWND window) {
+    if (!window || !IsWindow(window)) return false;
+    std::lock_guard lock(g_input_probe_mutex);
+    if (g_input_probe_installed && g_input_probe_window == window) return true;
+    if (g_input_probe_installed) return false;
+    SetLastError(0);
+    const auto previous = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
+        window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&InputProbeWndProc)));
+    if (!previous && GetLastError() != 0) {
+        Log(L"INPUT_PROBE falha ao subclassificar janela; erro=" + std::to_wstring(GetLastError()));
+        return false;
+    }
+    g_input_probe_window = window;
+    g_input_probe_original_wndproc = previous;
+    g_input_probe_installed = true;
+    Log(L"INPUT_PROBE WndProc instalado: " + WindowDescription(window));
+    LogInputProbeWindowMetrics(window);
+    return true;
+}
+
+void UninstallInputProbe() {
+    std::lock_guard lock(g_input_probe_mutex);
+    if (!g_input_probe_installed || !g_input_probe_window) return;
+    const auto current = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(g_input_probe_window, GWLP_WNDPROC));
+    if (current == &InputProbeWndProc && g_input_probe_original_wndproc) {
+        SetWindowLongPtrW(g_input_probe_window, GWLP_WNDPROC,
+                          reinterpret_cast<LONG_PTR>(g_input_probe_original_wndproc));
+        Log(L"INPUT_PROBE WndProc restaurado.");
+    } else {
+        Log(L"INPUT_PROBE WndProc não foi restaurado porque outro componente o substituiu.");
+    }
+    g_input_probe_window = nullptr;
+    g_input_probe_original_wndproc = nullptr;
+    g_input_probe_installed = false;
+    g_input_probe_async_initialized = false;
+}
+
+void UpdateInputProbe(IDXGISwapChain* swap_chain) {
+    DXGI_SWAP_CHAIN_DESC desc{};
+    if (!swap_chain || FAILED(swap_chain->GetDesc(&desc)) || !desc.OutputWindow) return;
+    if (!g_input_probe_installed) InstallInputProbe(desc.OutputWindow);
+    const auto frame = g_dx_present_count.load();
+    const ULONGLONG now = GetTickCount64();
+    if ((frame == 1) || (frame % 300) == 0) {
+        LogInputProbeWindowMetrics(desc.OutputWindow, desc.BufferDesc.Width, desc.BufferDesc.Height);
+    }
+    if (now - g_input_probe_last_async_log >= 100) {
+        LogInputProbeAsyncState();
+        g_input_probe_last_async_log = now;
+    }
 }
 
 bool PatchModuleImports(HMODULE module, bool install) {
@@ -688,6 +876,7 @@ HRESULT STDMETHODCALLTYPE HookedPresent(IDXGISwapChain* swap_chain, UINT sync_in
             g_dx_notification_started = true;
             g_dx_show_until = GetTickCount64() + 10000;
         }
+        UpdateInputProbe(swap_chain);
         DrawDxNotification(swap_chain);
         g_inside_hook = false;
     }
@@ -828,6 +1017,7 @@ extern "C" __declspec(dllexport) void SohPluginShutdown() {
     g_stop_watcher = true;
     if (g_module_watcher.joinable()) g_module_watcher.join();
     PatchAllLoadedModules(false);
+    UninstallInputProbe();
     UninstallDxHook();
     ReleaseDxResources();
     g_font_base = 0; g_notification_started = false; g_dx_notification_started = false;

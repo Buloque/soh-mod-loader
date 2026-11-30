@@ -43,7 +43,20 @@ O painel azul deve permanecer dentro do frame do jogo, no canto superior direito
 
 Sobreposições que também fazem hook inline do mesmo `IDXGISwapChain::Present` podem ser incompatíveis dependendo da ordem em que os hooks são instalados. O mod restaura o estado D3D11 e todos os render targets conhecidos, mas não consegue controlar uma sobreposição que substitua o mesmo prólogo da função depois dele. Para diagnosticar esse caso, teste primeiro somente com este mod e depois reative a outra sobreposição.
 
-## Log de diagnóstico
+## Input-probe e log de diagnóstico
+
+Esta versão também contém um probe experimental de entrada. Ele é instalado dentro da janela real do jogo quando o primeiro `Present` DX11 é interceptado. O probe apenas observa e registra: não bloqueia mensagens, não injeta comandos e não modifica o estado do SoH.
+
+Para executar o primeiro teste:
+
+1. Inicie o SoH somente com este mod e backend DX11.
+2. Aguarde o painel aparecer.
+3. Mova o mouse sobre a janela, clique os botões, use a roda, pressione e solte `W`, `A`, `S`, `D`, `Space`, `Esc`, `Enter`, `Shift` e `Ctrl`.
+4. Faça `Alt-Tab` para outra janela e retorne.
+5. Redimensione a janela, teste tela cheia e, se possível, altere a escala do Windows.
+6. Feche o jogo normalmente e envie o arquivo de log completo.
+
+O teste deve ser repetido, nesta ordem, no título, File Select, pausa, gameplay, diálogo, loja e tela da ocarina. Nesta etapa não se espera que o mouse controle esses menus; estamos somente confirmando quais eventos chegam à janela e como as coordenadas se relacionam ao backbuffer.
 
 Depois de executar o jogo, abra:
 
@@ -51,7 +64,7 @@ Depois de executar o jogo, abra:
 Pasta_do_SoH\logs\visible-notification\soh-visible-notification.log
 ```
 
-Envie esse arquivo completo para verificar se o plugin foi carregado, se a swap chain DX11 foi criada e se algum `Present` ou `wglSwapBuffers` foi interceptado. O arquivo é atualizado durante a execução e pode ser copiado depois de fechar o jogo. Se o loader não fornecer o diretório do jogo, o fallback continua sendo `%TEMP%\soh-visible-notification.log`.
+Envie esse arquivo completo para verificar se o plugin foi carregado, se a swap chain DX11 foi criada, se algum `Present` foi interceptado e quais mensagens de input/foco foram observadas. Procure linhas com `INPUT_PROBE`. O arquivo é atualizado durante a execução e pode ser copiado depois de fechar o jogo. Se o loader não fornecer o diretório do jogo, o fallback continua sendo `%TEMP%\soh-visible-notification.log`.
 
 ## Compatibilidade e segurança
 

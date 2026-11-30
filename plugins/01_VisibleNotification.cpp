@@ -19,6 +19,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "soh_plugin_api.h"
 
@@ -79,26 +80,33 @@ DXGI_FORMAT g_dx_resource_format = DXGI_FORMAT_UNKNOWN;
 bool g_dx_use_native_fallback = false;
 bool g_dx_resource_failure_logged = false;
 HWND g_dx_output_window = nullptr;
-float g_dx_panel_width = 360.0f;
-float g_dx_panel_height = 82.0f;
+float g_dx_panel_width = 420.0f;
+float g_dx_panel_height = 180.0f;
 bool g_dx_panel_resizing = false;
 bool g_dx_panel_dragging = false;
 bool g_dx_panel_drag_moved = false;
 bool g_dx_mouse_was_down = false;
 POINT g_dx_resize_start{};
 POINT g_dx_drag_start{};
-float g_dx_resize_start_width = 360.0f;
-float g_dx_resize_start_height = 82.0f;
+float g_dx_resize_start_width = 420.0f;
+float g_dx_resize_start_height = 180.0f;
 float g_dx_resize_start_right = 0.0f;
 float g_dx_resize_start_top = 28.0f;
 float g_dx_drag_start_left = -1.0f;
 float g_dx_drag_start_top = 28.0f;
 float g_dx_panel_left = -1.0f;
 float g_dx_panel_top = 28.0f;
+bool g_dx_test_button_on = false;
+bool g_dx_slider_dragging = false;
+float g_dx_slider_value = 0.5f;
 
 struct DxPanelVertex {
     float x;
     float y;
+    float r;
+    float g;
+    float b;
+    float a;
 };
 
 BOOL WINAPI HookedWglSwapBuffers(HDC dc);
@@ -291,13 +299,15 @@ bool EnsureDx11Resources(IDXGISwapChain* swap_chain) {
     }
 
     constexpr char vertex_source[] =
-        "struct VS_IN { float2 position : POSITION; };"
-        "struct VS_OUT { float4 position : SV_POSITION; };"
-        "VS_OUT main(VS_IN input) { VS_OUT output; output.position = float4(input.position, 0.0, 1.0); return output; }";
+        "struct VS_IN { float2 position : POSITION; float4 color : COLOR; };"
+        "struct VS_OUT { float4 position : SV_POSITION; float4 color : COLOR; };"
+        "VS_OUT main(VS_IN input) { VS_OUT output; output.position = float4(input.position, 0.0, 1.0); output.color = input.color; return output; }";
     constexpr char pixel_source[] =
-        "float4 main() : SV_TARGET { return float4(0.04, 0.32, 0.95, 0.96); }";
+        "struct PS_IN { float4 position : SV_POSITION; float4 color : COLOR; };"
+        "float4 main(PS_IN input) : SV_TARGET { return input.color; }";
     constexpr char grip_pixel_source[] =
-        "float4 main() : SV_TARGET { return float4(0.78, 0.90, 1.0, 1.0); }";
+        "struct PS_IN { float4 position : SV_POSITION; float4 color : COLOR; };"
+        "float4 main(PS_IN input) : SV_TARGET { return input.color; }";
     ID3DBlob* vertex_blob = nullptr;
     ID3DBlob* pixel_blob = nullptr;
     ID3DBlob* grip_pixel_blob = nullptr;
@@ -312,8 +322,9 @@ bool EnsureDx11Resources(IDXGISwapChain* swap_chain) {
     hr = g_dx_device->CreateVertexShader(vertex_blob->GetBufferPointer(), vertex_blob->GetBufferSize(), nullptr, &g_dx_vertex_shader);
     if (SUCCEEDED(hr)) hr = g_dx_device->CreatePixelShader(pixel_blob->GetBufferPointer(), pixel_blob->GetBufferSize(), nullptr, &g_dx_pixel_shader);
     if (SUCCEEDED(hr)) hr = g_dx_device->CreatePixelShader(grip_pixel_blob->GetBufferPointer(), grip_pixel_blob->GetBufferSize(), nullptr, &g_dx_grip_pixel_shader);
-    const D3D11_INPUT_ELEMENT_DESC input_desc{"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0};
-    if (SUCCEEDED(hr)) hr = g_dx_device->CreateInputLayout(&input_desc, 1, vertex_blob->GetBufferPointer(), vertex_blob->GetBufferSize(), &g_dx_input_layout);
+    const D3D11_INPUT_ELEMENT_DESC input_desc[]{{"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+                                                 {"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 8, D3D11_INPUT_PER_VERTEX_DATA, 0}};
+    if (SUCCEEDED(hr)) hr = g_dx_device->CreateInputLayout(input_desc, 2, vertex_blob->GetBufferPointer(), vertex_blob->GetBufferSize(), &g_dx_input_layout);
     vertex_blob->Release();
     pixel_blob->Release();
     grip_pixel_blob->Release();
@@ -322,7 +333,7 @@ bool EnsureDx11Resources(IDXGISwapChain* swap_chain) {
         return false;
     }
 
-    const D3D11_BUFFER_DESC buffer_desc{sizeof(DxPanelVertex) * 6, D3D11_USAGE_DYNAMIC, D3D11_BIND_VERTEX_BUFFER,
+    const D3D11_BUFFER_DESC buffer_desc{sizeof(DxPanelVertex) * 8192, D3D11_USAGE_DYNAMIC, D3D11_BIND_VERTEX_BUFFER,
                                         D3D11_CPU_ACCESS_WRITE, 0, 0};
     hr = g_dx_device->CreateBuffer(&buffer_desc, nullptr, &g_dx_vertex_buffer);
     if (FAILED(hr)) {
@@ -407,6 +418,14 @@ void UpdateDxPanelInteraction(float width, float height, float& left, float& top
     const bool inside = cursor.x >= left && cursor.x <= right && cursor.y >= top && cursor.y <= bottom;
     const bool on_resize_grip = cursor.x >= left - 18.0f && cursor.x <= left + 24.0f &&
                                 cursor.y >= bottom - 18.0f && cursor.y <= bottom + 24.0f;
+    const float button_left = left + 16.0f, button_top = top + 42.0f;
+    const float button_right = button_left + 112.0f, button_bottom = button_top + 26.0f;
+    const float slider_left = left + 16.0f, slider_right = right - 16.0f;
+    const float slider_top = top + 105.0f, slider_bottom = slider_top + 22.0f;
+    const bool on_button = cursor.x >= button_left && cursor.x <= button_right &&
+                           cursor.y >= button_top && cursor.y <= button_bottom;
+    const bool on_slider = cursor.x >= slider_left && cursor.x <= slider_right &&
+                           cursor.y >= slider_top - 10.0f && cursor.y <= slider_bottom + 10.0f;
     if (pressed && on_resize_grip) {
         g_dx_panel_resizing = true;
         g_dx_panel_dragging = false;
@@ -415,12 +434,26 @@ void UpdateDxPanelInteraction(float width, float height, float& left, float& top
         g_dx_resize_start_height = g_dx_panel_height;
         g_dx_resize_start_right = right;
         g_dx_resize_start_top = top;
+    } else if (pressed && on_button) {
+        g_dx_test_button_on = !g_dx_test_button_on;
+    } else if (pressed && on_slider) {
+        g_dx_slider_dragging = true;
+        g_dx_slider_value = (std::max)(0.0f, (std::min)(1.0f,
+            (static_cast<float>(cursor.x) - slider_left) / (slider_right - slider_left)));
     } else if (pressed && inside) {
         g_dx_panel_dragging = true;
         g_dx_panel_drag_moved = false;
         g_dx_drag_start = cursor;
         g_dx_drag_start_left = left;
         g_dx_drag_start_top = top;
+    }
+    if (g_dx_slider_dragging) {
+        if (mouse_down) {
+            g_dx_slider_value = (std::max)(0.0f, (std::min)(1.0f,
+                (static_cast<float>(cursor.x) - slider_left) / (slider_right - slider_left)));
+        } else {
+            g_dx_slider_dragging = false;
+        }
     }
     if (g_dx_panel_resizing) {
         if (mouse_down) {
@@ -451,9 +484,9 @@ void UpdateDxPanelInteraction(float width, float height, float& left, float& top
         } else {
             if (!g_dx_panel_drag_moved) {
                 // Clique no painel alterna entre o modo compacto e o expandido.
-                const bool compact = g_dx_panel_width <= 380.0f && g_dx_panel_height <= 90.0f;
-                g_dx_panel_width = compact ? 590.0f : 360.0f;
-                g_dx_panel_height = compact ? 140.0f : 82.0f;
+                const bool compact = g_dx_panel_width <= 440.0f && g_dx_panel_height <= 190.0f;
+                g_dx_panel_width = compact ? 600.0f : 420.0f;
+                g_dx_panel_height = compact ? 240.0f : 180.0f;
             }
             g_dx_panel_dragging = false;
         }
@@ -469,6 +502,56 @@ void UpdateDxPanelInteraction(float width, float height, float& left, float& top
     g_dx_mouse_was_down = mouse_down;
 }
 
+std::array<std::uint8_t, 7> DxGlyph(char c) {
+    switch (c) {
+    case 'A': return {14,17,17,31,17,17,17}; case 'B': return {30,17,17,30,17,17,30};
+    case 'C': return {14,17,16,16,16,17,14}; case 'D': return {30,17,17,17,17,17,30};
+    case 'E': return {31,16,16,30,16,16,31}; case 'F': return {31,16,16,30,16,16,16};
+    case 'G': return {14,17,16,23,17,17,14}; case 'H': return {17,17,17,31,17,17,17};
+    case 'I': return {31,4,4,4,4,4,31}; case 'J': return {7,2,2,2,18,18,12};
+    case 'K': return {17,18,20,24,20,18,17}; case 'L': return {16,16,16,16,16,16,31};
+    case 'M': return {17,27,21,21,17,17,17}; case 'N': return {17,25,21,19,17,17,17};
+    case 'O': return {14,17,17,17,17,17,14}; case 'P': return {30,17,17,30,16,16,16};
+    case 'Q': return {14,17,17,17,21,18,13}; case 'R': return {30,17,17,30,20,18,17};
+    case 'S': return {15,16,16,14,1,1,30}; case 'T': return {31,4,4,4,4,4,4};
+    case 'U': return {17,17,17,17,17,17,14}; case 'V': return {17,17,17,17,17,10,4};
+    case 'W': return {17,17,17,21,21,27,17}; case 'X': return {17,17,10,4,10,17,17};
+    case 'Y': return {17,17,10,4,4,4,4}; case 'Z': return {31,1,2,4,8,16,31};
+    case '0': return {14,17,19,21,25,17,14}; case '1': return {4,12,4,4,4,4,14};
+    case '2': return {14,17,1,2,4,8,31}; case '3': return {30,1,1,14,1,1,30};
+    case '4': return {2,6,10,18,31,2,2}; case '5': return {31,16,16,30,1,1,30};
+    case '6': return {14,16,16,30,17,17,14}; case '7': return {31,1,2,4,8,8,8};
+    case '8': return {14,17,17,14,17,17,14}; case '9': return {14,17,17,15,1,1,14};
+    case ':': return {0,4,4,0,4,4,0}; case '%': return {25,26,4,8,11,19,0};
+    case '-': return {0,0,0,31,0,0,0}; case '.': return {0,0,0,0,0,6,6};
+    default: return {0,0,0,0,0,0,0};
+    }
+}
+
+void AppendDxRect(std::vector<DxPanelVertex>& out, float x0, float y0, float x1, float y1,
+                  float width, float height, float r, float g, float b, float a) {
+    const float l = x0 / width * 2.0f - 1.0f, rr = x1 / width * 2.0f - 1.0f;
+    const float t = 1.0f - y0 / height * 2.0f, bb = 1.0f - y1 / height * 2.0f;
+    const DxPanelVertex v{0, 0, r, g, b, a};
+    out.push_back({l, t, v.r, v.g, v.b, v.a}); out.push_back({rr, t, v.r, v.g, v.b, v.a});
+    out.push_back({rr, bb, v.r, v.g, v.b, v.a}); out.push_back({l, t, v.r, v.g, v.b, v.a});
+    out.push_back({rr, bb, v.r, v.g, v.b, v.a}); out.push_back({l, bb, v.r, v.g, v.b, v.a});
+}
+
+void AppendDxText(std::vector<DxPanelVertex>& out, const std::string& text, float x, float y,
+                  float scale, float width, float height, float r, float g, float b, float a) {
+    float cursor = x;
+    for (const char c : text) {
+        const auto rows = DxGlyph(c);
+        for (int row = 0; row < 7; ++row) for (int col = 0; col < 5; ++col)
+            if (rows[row] & (1 << (4 - col)))
+                AppendDxRect(out, cursor + col * scale, y + row * scale,
+                             cursor + (col + 1) * scale, y + (row + 1) * scale,
+                             width, height, r, g, b, a);
+        cursor += 6.0f * scale;
+    }
+}
+
 void DrawDx11Panel(IDXGISwapChain* swap_chain) {
     if (!EnsureDxResources(swap_chain) || !g_dx_use_native_fallback) return;
     const float width = static_cast<float>(g_dx_resource_width), height = static_cast<float>(g_dx_resource_height);
@@ -478,9 +561,34 @@ void DrawDx11Panel(IDXGISwapChain* swap_chain) {
     float right = left + panel_width;
     float bottom = (std::min)(height, top + g_dx_panel_height);
     UpdateDxPanelInteraction(width, height, left, top, right, bottom);
-    const float x0 = left / width * 2.0f - 1.0f, x1 = right / width * 2.0f - 1.0f;
-    const float y0 = 1.0f - top / height * 2.0f, y1 = 1.0f - bottom / height * 2.0f;
-    const DxPanelVertex vertices[6]{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y0}, {x1, y1}, {x0, y1}};
+    std::vector<DxPanelVertex> vertices;
+    vertices.reserve(2048);
+    AppendDxRect(vertices, left, top, right, bottom, width, height, 0.03f, 0.08f, 0.20f, 0.96f);
+    AppendDxText(vertices, "SOH MOD DX11", left + 16.0f, top + 14.0f, 2.0f,
+                 width, height, 0.78f, 0.90f, 1.0f, 1.0f);
+    const float button_left = left + 16.0f, button_top = top + 42.0f;
+    AppendDxRect(vertices, button_left, button_top, button_left + 112.0f, button_top + 26.0f,
+                 width, height, g_dx_test_button_on ? 0.12f : 0.16f,
+                 g_dx_test_button_on ? 0.65f : 0.24f, 0.28f, 1.0f);
+    AppendDxText(vertices, g_dx_test_button_on ? "ON" : "TEST", button_left + 12.0f,
+                 button_top + 7.0f, 2.0f, width, height, 1.0f, 1.0f, 1.0f, 1.0f);
+    const float slider_left = left + 16.0f, slider_right = right - 16.0f;
+    const float slider_top = top + 105.0f;
+    AppendDxText(vertices, "SLIDER", slider_left, top + 84.0f, 2.0f,
+                 width, height, 0.70f, 0.82f, 0.95f, 1.0f);
+    AppendDxRect(vertices, slider_left, slider_top, slider_right, slider_top + 10.0f,
+                 width, height, 0.18f, 0.24f, 0.36f, 1.0f);
+    const float knob_x = slider_left + (slider_right - slider_left) * g_dx_slider_value;
+    AppendDxRect(vertices, knob_x - 6.0f, slider_top - 5.0f, knob_x + 6.0f, slider_top + 15.0f,
+                 width, height, 0.35f, 0.72f, 1.0f, 1.0f);
+    const auto slider_percent = static_cast<int>(g_dx_slider_value * 100.0f + 0.5f);
+    AppendDxText(vertices, "VALUE " + std::to_string(slider_percent) + "%", slider_right - 110.0f,
+                 top + 84.0f, 2.0f, width, height, 0.70f, 0.82f, 0.95f, 1.0f);
+    AppendDxText(vertices, "DEBUG FPS " + std::to_string(g_dx_present_count.load() % 100000),
+                 left + 16.0f, top + 140.0f, 2.0f, width, height, 0.55f, 0.72f, 0.90f, 1.0f);
+    const float grip = (std::min)(18.0f, (std::min)(right - left, bottom - top));
+    AppendDxRect(vertices, left, bottom - grip, left + grip, bottom,
+                 width, height, 0.78f, 0.90f, 1.0f, 1.0f);
 
     // Present pode retornar ao código do jogo no mesmo contexto imediato. Não
     // deixar o pipeline do painel vazar para o próximo frame do SoH.
@@ -514,7 +622,7 @@ void DrawDx11Panel(IDXGISwapChain* swap_chain) {
     D3D11_MAPPED_SUBRESOURCE mapped{};
     HRESULT hr = g_dx_context->Map(g_dx_vertex_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
     if (SUCCEEDED(hr)) {
-        std::memcpy(mapped.pData, vertices, sizeof(vertices));
+        std::memcpy(mapped.pData, vertices.data(), vertices.size() * sizeof(DxPanelVertex));
         g_dx_context->Unmap(g_dx_vertex_buffer, 0);
         const UINT stride = sizeof(DxPanelVertex), offset = 0;
         g_dx_context->OMSetRenderTargets(1, &g_dx_rtv, nullptr);
@@ -523,24 +631,7 @@ void DrawDx11Panel(IDXGISwapChain* swap_chain) {
         g_dx_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         g_dx_context->VSSetShader(g_dx_vertex_shader, nullptr, 0);
         g_dx_context->PSSetShader(g_dx_pixel_shader, nullptr, 0);
-        g_dx_context->Draw(6, 0);
-
-        // Alça de redimensionamento: um pequeno triângulo claro no canto
-        // inferior esquerdo, onde o mouse pode iniciar o arraste.
-        const float grip = (std::min)(18.0f, (std::min)(right - left, bottom - top));
-        const DxPanelVertex grip_vertices[6]{
-            {left / width * 2.0f - 1.0f, 1.0f - bottom / height * 2.0f},
-            {(left + grip) / width * 2.0f - 1.0f, 1.0f - bottom / height * 2.0f},
-            {left / width * 2.0f - 1.0f, 1.0f - (bottom - grip) / height * 2.0f},
-            {(left + grip) / width * 2.0f - 1.0f, 1.0f - bottom / height * 2.0f},
-            {(left + grip) / width * 2.0f - 1.0f, 1.0f - (bottom - grip) / height * 2.0f},
-            {left / width * 2.0f - 1.0f, 1.0f - (bottom - grip) / height * 2.0f}};
-        if (SUCCEEDED(g_dx_context->Map(g_dx_vertex_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
-            std::memcpy(mapped.pData, grip_vertices, sizeof(grip_vertices));
-            g_dx_context->Unmap(g_dx_vertex_buffer, 0);
-            g_dx_context->PSSetShader(g_dx_grip_pixel_shader, nullptr, 0);
-            g_dx_context->Draw(6, 0);
-        }
+        g_dx_context->Draw(static_cast<UINT>(vertices.size()), 0);
     } else if (!g_dx_resource_failure_logged) {
         LogHRESULT(L"DX11: Map panel vertex buffer", hr);
         g_dx_resource_failure_logged = true;

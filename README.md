@@ -43,6 +43,10 @@ build/package/
 
 O loader não intercepta ainda nenhuma função do SoH. A resolução de símbolos, MinHook, structs espelhadas e Lua/sol2 ficam para as próximas fases.
 
+## Relatório técnico
+
+O funcionamento completo, o fluxo de inicialização, o chainloader, a integração planejada com Lua/sol2, a exposição segura de player/câmera, os riscos e o roteiro de implementação estão descritos em [`docs/RELATORIO_ARQUITETURA.md`](docs/RELATORIO_ARQUITETURA.md).
+
 ## Contrato de plugin
 
 Um plugin deve exportar:

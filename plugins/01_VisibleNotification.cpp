@@ -1,206 +1,203 @@
 #include <windows.h>
+#include <gl/GL.h>
+#include <psapi.h>
 
 #include <atomic>
 #include <cstdint>
-#include <thread>
+#include <cstring>
+#include <iterator>
 
 #include "soh_plugin_api.h"
 
+#pragma comment(lib, "opengl32.lib")
+#pragma comment(lib, "gdi32.lib")
+#pragma comment(lib, "psapi.lib")
+
 namespace {
 
-constexpr wchar_t kOverlayClassName[] = L"SoHModLoaderVisibleNotification";
-constexpr wchar_t kOverlayTitle[] = L"SoH Mod Loader Notification";
-constexpr UINT_PTR kTimerId = 1;
-constexpr UINT kTimerIntervalMs = 100;
-constexpr ULONGLONG kNotificationDurationMs = 10000;
-constexpr int kOverlayWidth = 560;
-constexpr int kOverlayHeight = 104;
+using WglSwapBuffersFn = BOOL(WINAPI*)(HDC);
 
-std::atomic_bool g_running{ false };
-std::thread g_overlay_thread;
-DWORD g_overlay_thread_id = 0;
-HWND g_overlay_window = nullptr;
-ULONGLONG g_expiration = 0;
+std::atomic_bool g_enabled{ false };
+WglSwapBuffersFn g_original_swap_buffers = nullptr;
+GLuint g_font_base = 0;
+ULONGLONG g_show_until = 0;
+thread_local bool g_inside_hook = false;
 
-struct WindowSearch {
-    DWORD process_id;
-    HWND result;
-    LONG area;
-};
+BOOL WINAPI HookedWglSwapBuffers(HDC dc);
 
-BOOL CALLBACK FindGameWindow(HWND window, LPARAM parameter) {
-    auto* search = reinterpret_cast<WindowSearch*>(parameter);
-    DWORD window_process_id = 0;
-    GetWindowThreadProcessId(window, &window_process_id);
-    if (window_process_id != search->process_id || !IsWindowVisible(window) || IsIconic(window)) {
-        return TRUE;
+bool PatchModuleImports(HMODULE module, bool install) {
+    if (!module || !g_original_swap_buffers) {
+        return false;
     }
 
-    RECT rect{};
-    if (!GetWindowRect(window, &rect)) {
-        return TRUE;
+    auto* base = reinterpret_cast<std::uint8_t*>(module);
+    auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
+        return false;
     }
 
-    const LONG area = (rect.right - rect.left) * (rect.bottom - rect.top);
-    if (area > search->area && rect.right > rect.left && rect.bottom > rect.top) {
-        search->result = window;
-        search->area = area;
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) {
+        return false;
     }
-    return TRUE;
+
+    const auto& import_directory = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    if (!import_directory.VirtualAddress) {
+        return false;
+    }
+
+    auto* imports = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + import_directory.VirtualAddress);
+    bool patched = false;
+    for (; imports->Name != 0; ++imports) {
+        const char* library = reinterpret_cast<const char*>(base + imports->Name);
+        if (_stricmp(library, "opengl32.dll") != 0) {
+            continue;
+        }
+
+        auto* thunk = reinterpret_cast<IMAGE_THUNK_DATA*>(base + imports->FirstThunk);
+        for (; thunk->u1.Function != 0; ++thunk) {
+            auto* slot = reinterpret_cast<WglSwapBuffersFn*>(&thunk->u1.Function);
+            const auto current = *slot;
+            const auto replacement = install
+                ? reinterpret_cast<WglSwapBuffersFn>(&HookedWglSwapBuffers)
+                : g_original_swap_buffers;
+            if (install && current == g_original_swap_buffers) {
+                DWORD old_protection = 0;
+                if (VirtualProtect(slot, sizeof(*slot), PAGE_READWRITE, &old_protection)) {
+                    *slot = replacement;
+                    VirtualProtect(slot, sizeof(*slot), old_protection, &old_protection);
+                    patched = true;
+                }
+            } else if (!install && current == reinterpret_cast<WglSwapBuffersFn>(&HookedWglSwapBuffers)) {
+                DWORD old_protection = 0;
+                if (VirtualProtect(slot, sizeof(*slot), PAGE_READWRITE, &old_protection)) {
+                    *slot = replacement;
+                    VirtualProtect(slot, sizeof(*slot), old_protection, &old_protection);
+                    patched = true;
+                }
+            }
+        }
+    }
+    return patched;
 }
 
-HWND FindGameWindow() {
-    WindowSearch search{ GetCurrentProcessId(), nullptr, 0 };
-    EnumWindows(&FindGameWindow, reinterpret_cast<LPARAM>(&search));
-    return search.result;
+bool PatchAllLoadedModules(bool install) {
+    HMODULE modules[1024]{};
+    DWORD bytes_needed = 0;
+    if (!EnumProcessModules(GetCurrentProcess(), modules, sizeof(modules), &bytes_needed)) {
+        return false;
+    }
+
+    const DWORD count = min(bytes_needed / sizeof(HMODULE), static_cast<DWORD>(std::size(modules)));
+    bool patched = false;
+    for (DWORD index = 0; index < count; ++index) {
+        patched = PatchModuleImports(modules[index], install) || patched;
+    }
+    return patched;
 }
 
-void PaintOverlay(HWND window) {
-    PAINTSTRUCT paint{};
-    HDC dc = BeginPaint(window, &paint);
-    if (!dc) {
+void EnsureFont(HDC dc) {
+    if (g_font_base != 0 || !dc || !wglGetCurrentContext()) {
         return;
     }
 
-    RECT client{};
-    GetClientRect(window, &client);
+    g_font_base = glGenLists(96);
+    if (!g_font_base) {
+        return;
+    }
 
-    HBRUSH background = CreateSolidBrush(RGB(22, 28, 40));
-    FillRect(dc, &client, background);
-    DeleteObject(background);
-
-    HPEN border = CreatePen(PS_SOLID, 2, RGB(90, 170, 255));
-    HGDIOBJ old_pen = SelectObject(dc, border);
-    HGDIOBJ old_brush = SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
-    RoundRect(dc, 1, 1, client.right - 1, client.bottom - 1, 14, 14);
-    SelectObject(dc, old_brush);
-    SelectObject(dc, old_pen);
-    DeleteObject(border);
-
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(255, 255, 255));
     HFONT font = CreateFontW(
         24, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
         CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    HGDIOBJ old_font = SelectObject(dc, font);
+    if (!font) {
+        glDeleteLists(g_font_base, 96);
+        g_font_base = 0;
+        return;
+    }
 
-    RECT text_rect{ 24, 16, client.right - 24, client.bottom - 16 };
-    DrawTextW(
-        dc,
-        L"Mod externo carregado com sucesso",
-        -1,
-        &text_rect,
-        DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-
-    SelectObject(dc, old_font);
+    HGDIOBJ previous = SelectObject(dc, font);
+    if (!wglUseFontBitmapsW(dc, 32, 96, g_font_base)) {
+        glDeleteLists(g_font_base, 96);
+        g_font_base = 0;
+    }
+    SelectObject(dc, previous);
     DeleteObject(font);
-    EndPaint(window, &paint);
 }
 
-void PositionOverlay(HWND overlay, HWND game_window) {
-    RECT game_rect{};
-    if (!GetWindowRect(game_window, &game_rect)) {
-        ShowWindow(overlay, SW_HIDE);
+void DrawNotification(HDC dc) {
+    if (GetTickCount64() >= g_show_until || !wglGetCurrentContext()) {
         return;
     }
 
-    const int x = game_rect.right - kOverlayWidth - 28;
-    const int y = game_rect.top + 28;
-    SetWindowPos(
-        overlay,
-        HWND_TOPMOST,
-        x,
-        y,
-        kOverlayWidth,
-        kOverlayHeight,
-        SWP_NOACTIVATE | SWP_SHOWWINDOW);
-}
-
-LRESULT CALLBACK OverlayWindowProc(HWND window, UINT message, WPARAM w_param, LPARAM l_param) {
-    switch (message) {
-        case WM_NCHITTEST:
-            return HTTRANSPARENT;
-        case WM_MOUSEACTIVATE:
-            return MA_NOACTIVATE;
-        case WM_PAINT:
-            PaintOverlay(window);
-            return 0;
-        case WM_TIMER: {
-            if (w_param != kTimerId) {
-                break;
-            }
-            HWND game_window = FindGameWindow();
-            if (!game_window || !IsWindow(game_window) || IsIconic(game_window) || GetTickCount64() >= g_expiration) {
-                ShowWindow(window, SW_HIDE);
-            } else {
-                PositionOverlay(window, game_window);
-            }
-            return 0;
-        }
-        case WM_ERASEBKGND:
-            return 1;
-        case WM_DESTROY:
-            KillTimer(window, kTimerId);
-            PostQuitMessage(0);
-            return 0;
-        default:
-            return DefWindowProcW(window, message, w_param, l_param);
-    }
-
-    return DefWindowProcW(window, message, w_param, l_param);
-}
-
-void OverlayThreadMain() {
-    g_overlay_thread_id = GetCurrentThreadId();
-
-    WNDCLASSW window_class{};
-    window_class.lpfnWndProc = &OverlayWindowProc;
-    window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    window_class.hInstance = GetModuleHandleW(nullptr);
-    window_class.lpszClassName = kOverlayClassName;
-    RegisterClassW(&window_class);
-
-    g_overlay_window = CreateWindowExW(
-        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
-        kOverlayClassName,
-        kOverlayTitle,
-        WS_POPUP,
-        0,
-        0,
-        kOverlayWidth,
-        kOverlayHeight,
-        nullptr,
-        nullptr,
-        window_class.hInstance,
-        nullptr);
-
-    if (!g_overlay_window) {
-        g_running = false;
+    GLint viewport[4]{};
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    const float width = static_cast<float>(viewport[2]);
+    const float height = static_cast<float>(viewport[3]);
+    if (width <= 0.0f || height <= 0.0f) {
         return;
     }
 
-    SetWindowRgn(g_overlay_window, CreateRoundRectRgn(0, 0, kOverlayWidth, kOverlayHeight, 14, 14), TRUE);
-    SetLayeredWindowAttributes(g_overlay_window, 0, 238, LWA_ALPHA);
-    g_expiration = GetTickCount64() + kNotificationDurationMs;
-    SetTimer(g_overlay_window, kTimerId, kTimerIntervalMs, nullptr);
+    EnsureFont(dc);
 
-    if (HWND game_window = FindGameWindow()) {
-        PositionOverlay(g_overlay_window, game_window);
-    }
-    UpdateWindow(g_overlay_window);
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+    glOrtho(0.0, width, height, 0.0, -1.0, 1.0);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
 
-    MSG message{};
-    while (g_running && GetMessageW(&message, nullptr, 0, 0) > 0) {
-        TranslateMessage(&message);
-        DispatchMessageW(&message);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    const float left = width - 590.0f;
+    const float top = 28.0f;
+    const float right = width - 28.0f;
+    const float bottom = top + 82.0f;
+
+    glColor4f(0.08f, 0.11f, 0.17f, 0.92f);
+    glBegin(GL_QUADS);
+    glVertex2f(left, top);
+    glVertex2f(right, top);
+    glVertex2f(right, bottom);
+    glVertex2f(left, bottom);
+    glEnd();
+
+    glColor4f(0.35f, 0.67f, 1.0f, 1.0f);
+    glLineWidth(2.0f);
+    glBegin(GL_LINE_LOOP);
+    glVertex2f(left, top);
+    glVertex2f(right, top);
+    glVertex2f(right, bottom);
+    glVertex2f(left, bottom);
+    glEnd();
+
+    if (g_font_base != 0) {
+        constexpr char text[] = "Mod externo carregado com sucesso";
+        glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+        glRasterPos2f(left + 30.0f, top + 50.0f);
+        glListBase(g_font_base - 32);
+        glCallLists(static_cast<GLsizei>(std::strlen(text)), GL_UNSIGNED_BYTE, text);
     }
 
-    if (g_overlay_window) {
-        DestroyWindow(g_overlay_window);
-        g_overlay_window = nullptr;
+    glMatrixMode(GL_MODELVIEW);
+    glPopMatrix();
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glPopAttrib();
+}
+
+BOOL WINAPI HookedWglSwapBuffers(HDC dc) {
+    if (!g_inside_hook && g_enabled) {
+        g_inside_hook = true;
+        DrawNotification(dc);
+        g_inside_hook = false;
     }
-    UnregisterClassW(kOverlayClassName, window_class.hInstance);
+    return g_original_swap_buffers ? g_original_swap_buffers(dc) : FALSE;
 }
 
 } // namespace
@@ -210,19 +207,31 @@ extern "C" __declspec(dllexport) bool SohPluginInitialize(const SohPluginContext
         return false;
     }
 
-    context->log(L"01_VisibleNotification.dll initialized; starting external game overlay.");
-    g_running = true;
-    g_overlay_thread = std::thread(&OverlayThreadMain);
+    HMODULE opengl = GetModuleHandleW(L"opengl32.dll");
+    if (!opengl) {
+        opengl = LoadLibraryW(L"opengl32.dll");
+    }
+    g_original_swap_buffers = reinterpret_cast<WglSwapBuffersFn>(
+        opengl ? GetProcAddress(opengl, "wglSwapBuffers") : nullptr);
+    if (!g_original_swap_buffers) {
+        context->log(L"OpenGL overlay disabled: wglSwapBuffers was not found.");
+        return false;
+    }
+
+    if (!PatchAllLoadedModules(true)) {
+        context->log(L"OpenGL overlay disabled: no wglSwapBuffers import could be hooked.");
+        g_original_swap_buffers = nullptr;
+        return false;
+    }
+    g_show_until = GetTickCount64() + 10000;
+    g_enabled = true;
+    context->log(L"01_VisibleNotification.dll installed an in-process OpenGL overlay hook.");
     return true;
 }
 
 extern "C" __declspec(dllexport) void SohPluginShutdown() {
-    g_running = false;
-    if (g_overlay_thread_id != 0) {
-        PostThreadMessageW(g_overlay_thread_id, WM_QUIT, 0, 0);
-    }
-    if (g_overlay_thread.joinable()) {
-        g_overlay_thread.join();
-    }
-    g_overlay_thread_id = 0;
+    g_enabled = false;
+    PatchAllLoadedModules(false);
+    g_font_base = 0;
+    g_original_swap_buffers = nullptr;
 }

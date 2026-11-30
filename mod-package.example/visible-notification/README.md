@@ -1,16 +1,21 @@
-# Visible Notification Test — overlay externo
+# Visible Notification Test — OpenGL in-process overlay
 
-Este pacote mostra uma notificação visual sobre a janela do SoH sem recompilar o executável do jogo.
+Este pacote instala um hook de `wglSwapBuffers` dentro do processo do SoH e desenha uma notificação diretamente no frame OpenGL antes da apresentação.
 
 ## Como funciona
 
-O plugin cria uma pequena janela Win32 sem borda, sempre no topo, transparente a cliques e posicionada sobre a janela principal do SoH. A janela acompanha a posição do jogo e desaparece após alguns segundos.
+- o plugin é carregado pelo `version.dll` dentro do processo do jogo;
+- localiza `opengl32.dll` e `wglSwapBuffers`;
+- percorre as tabelas de importação dos módulos já carregados, incluindo o backend SDL/OpenGL;
+- substitui as entradas de `wglSwapBuffers` por um trampoline do plugin;
+- desenha um painel e texto usando o contexto OpenGL atual;
+- chama a função original para apresentar o frame.
 
-Esta versão não usa a ABI `SohExternalModApi` e não depende de `Notification::Emit` ou de uma build modificada do SoH.
+Essa versão não cria uma janela Win32 separada e não exige recompilar o SoH.
 
 ## Conteúdo
 
-- `plugins/01_VisibleNotification.dll`: plugin que cria o overlay externo.
+- `plugins/01_VisibleNotification.dll`: hook OpenGL e desenho da notificação.
 - `scripts/autorun/visible_notification.lua`: script reservado para a futura ponte Lua.
 - `mod.json`: metadados do pacote.
 
@@ -24,20 +29,20 @@ Esta versão não usa a ABI `SohExternalModApi` e não depende de `Notification:
 Pasta_do_SoH/
 ├── soh.exe
 ├── version.dll
-├── plugins/
-│   └── 00_HelloWorld.dll
 └── mods/
     └── soh-visible-notification-mod.zip
 ```
 
-4. Execute o jogo.
+4. Execute o jogo usando o backend OpenGL.
 
-Uma caixa azul com a mensagem `Mod externo carregado com sucesso` aparecerá sobre o canto superior direito da janela do SoH por aproximadamente 10 segundos.
+A mensagem `Mod externo carregado com sucesso` aparecerá dentro do frame do jogo, no canto superior direito, por aproximadamente 10 segundos.
 
-O overlay não recebe cliques nem rouba o foco do jogo. Ele acompanha a janela enquanto ela estiver visível e é ocultado quando o jogo é minimizado.
+## Compatibilidade e segurança
+
+- esta build é específica para o caminho OpenGL/WGL;
+- se `wglSwapBuffers` não for encontrado, o plugin se desativa sem fechar o jogo;
+- o hook mantém uma guarda contra recursão;
+- estados básicos do OpenGL são salvos e restaurados;
+- o plugin não acessa `PlayState`, `Player` ou offsets internos do SoH.
 
 O script Lua é incluído no pacote, mas ainda não é executado automaticamente porque a ponte Lua/Script Bridge ainda não foi implementada.
-
-## Limitação
-
-Este é um overlay Win32 independente, não um widget desenhado no renderizador interno do SoH. Ele foi escolhido para funcionar sem recompilar o jogo e sem depender do backend gráfico específico.

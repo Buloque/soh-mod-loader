@@ -42,9 +42,9 @@ build/package/
 4. Inicie o jogo normalmente.
 5. Verifique a saída de **DebugView** ou de um depurador: o loader deve registrar que carregou `System32\\version.dll` e `00_HelloWorld.dll`.
 
-O loader não intercepta ainda nenhuma função de gameplay do SoH. O plugin de notificação intercepta as apresentações OpenGL/WGL e DirectX 11 sem exigir recompilar o jogo.
+O loader não intercepta ainda nenhuma função de gameplay do SoH. O plugin de notificação intercepta as apresentações OpenGL/WGL e DirectX 11 sem exigir recompilar o jogo; para o teste atual, somente o caminho DX11 deve ser usado.
 
-Quando o swap chain DirectX 11 usa `DXGI_FORMAT_R8G8B8A8_UNORM` (28), o plugin usa um fallback nativo D3D11: ele obtém o device/context do swap chain, cria um render-target view, shaders mínimos e desenha um painel azul persistente no canto superior direito antes de `Present`. Esse painel é um diagnóstico visual de que o hook de `Present` está ativo; o caminho nativo pode não desenhar texto. Em formatos compatíveis, o caminho D2D continua sendo usado quando sua criação funciona. Os recursos são recriados após troca de swap chain ou resize e liberados no encerramento.
+Quando o swap chain DirectX 11 usa `DXGI_FORMAT_R8G8B8A8_UNORM` (28), o plugin usa um fallback nativo D3D11: ele obtém o device/context do swap chain, cria um render-target view, shaders mínimos e desenha um painel azul persistente no canto superior direito antes de `Present`. O painel pode ser clicado para alternar entre o tamanho compacto e o expandido; a alça clara no canto inferior esquerdo permite redimensionamento manual. Os recursos ligados ao backbuffer são liberados após cada `Present`, e o redimensionamento da janela foi validado sem crash. Em formatos compatíveis, o caminho D2D continua sendo usado quando sua criação funciona. O caminho OpenGL/WGL permanece experimental e não faz parte do teste atual.
 
 ## Relatório técnico
 

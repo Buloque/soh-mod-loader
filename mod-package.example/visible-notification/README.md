@@ -13,7 +13,7 @@ Este pacote instala hooks dentro do processo do SoH e desenha uma notificação 
 
 No caminho DirectX 11, o plugin cria um swap chain dummy oculto apenas para localizar `Present` e instala um trampoline x64 no endereço da implementação. Em formatos compatíveis, o painel usa Direct2D/DirectWrite sobre o backbuffer DXGI real. Para `DXGI_FORMAT_R8G8B8A8_UNORM` (28), usa um fallback nativo D3D11 com `ID3D11RenderTargetView`, shaders mínimos compilados por `D3DCompile` e um vertex buffer dinâmico.
 
-Essa versão não cria uma janela Win32 separada e não exige recompilar o SoH. Esta build de diagnóstico mantém o painel visível continuamente para confirmar se o hook está entrando nos frames. O painel azul do fallback nativo é apenas diagnóstico e pode não desenhar texto; os recursos são recriados para uma nova swap chain ou resize e liberados no shutdown.
+Essa versão não cria uma janela Win32 separada e não exige recompilar o SoH. Esta build de diagnóstico mantém o painel visível continuamente para confirmar se o hook está entrando nos frames. No DirectX 11, o painel azul pode ser clicado: clique dentro dele para alternar entre o tamanho compacto e o expandido; arraste a alça clara no canto inferior esquerdo para redimensioná-lo dentro dos limites da janela. Os recursos ligados ao backbuffer são liberados após cada `Present`, permitindo redimensionar a janela sem crash. O caminho OpenGL permanece experimental e não faz parte deste teste.
 
 ## Conteúdo
 
@@ -35,9 +35,9 @@ Pasta_do_SoH/
     └── soh-visible-notification-mod.zip
 ```
 
-4. Execute o jogo usando o backend OpenGL ou DirectX 11.
+4. Execute o jogo usando o backend DirectX 11. O teste atual é somente para DX11; o caminho OpenGL permanece experimental.
 
-A mensagem `Mod externo carregado com sucesso` deve permanecer dentro do frame do jogo, no canto superior direito, enquanto o hook estiver ativo.
+O painel azul deve permanecer dentro do frame do jogo, no canto superior direito, enquanto o hook estiver ativo. Clique no painel para alternar seu tamanho. Para redimensionar manualmente, arraste a alça clara no canto inferior esquerdo.
 
 ## Log de diagnóstico
 
@@ -51,11 +51,11 @@ Envie esse arquivo completo para verificar se o plugin foi carregado, se a swap 
 
 ## Compatibilidade e segurança
 
-- esta build suporta os caminhos OpenGL/WGL e DirectX 11;
+- esta build usa o caminho DirectX 11 para o painel interativo; o caminho OpenGL/WGL continua experimental e não é recomendado neste teste;
 - se `wglSwapBuffers` não for encontrado, o plugin se desativa sem fechar o jogo;
 - se DirectX 11 não estiver disponível, o hook OpenGL continua funcionando sem alteração;
 - o hook mantém uma guarda contra recursão;
-- estados básicos do OpenGL são salvos e restaurados;
+- estados básicos do OpenGL são salvos e restaurados, mas esse caminho ainda não está validado no SoH;
 - o plugin não acessa `PlayState`, `Player` ou offsets internos do SoH.
 
 O script Lua é incluído no pacote, mas ainda não é executado automaticamente porque a ponte Lua/Script Bridge ainda não foi implementada.

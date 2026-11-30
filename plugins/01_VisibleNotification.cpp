@@ -69,6 +69,7 @@ ID3D11DeviceContext* g_dx_context = nullptr;
 ID3D11RenderTargetView* g_dx_rtv = nullptr;
 ID3D11VertexShader* g_dx_vertex_shader = nullptr;
 ID3D11PixelShader* g_dx_pixel_shader = nullptr;
+ID3D11PixelShader* g_dx_grip_pixel_shader = nullptr;
 ID3D11InputLayout* g_dx_input_layout = nullptr;
 ID3D11Buffer* g_dx_vertex_buffer = nullptr;
 UINT g_dx_resource_width = 0;
@@ -76,6 +77,14 @@ UINT g_dx_resource_height = 0;
 DXGI_FORMAT g_dx_resource_format = DXGI_FORMAT_UNKNOWN;
 bool g_dx_use_native_fallback = false;
 bool g_dx_resource_failure_logged = false;
+HWND g_dx_output_window = nullptr;
+float g_dx_panel_width = 360.0f;
+float g_dx_panel_height = 82.0f;
+bool g_dx_panel_resizing = false;
+bool g_dx_mouse_was_down = false;
+POINT g_dx_resize_start{};
+float g_dx_resize_start_width = 360.0f;
+float g_dx_resize_start_height = 82.0f;
 
 struct DxPanelVertex {
     float x;
@@ -225,6 +234,7 @@ void ReleaseDxResources() {
     if (g_dx_vertex_buffer) { g_dx_vertex_buffer->Release(); g_dx_vertex_buffer = nullptr; }
     if (g_dx_input_layout) { g_dx_input_layout->Release(); g_dx_input_layout = nullptr; }
     if (g_dx_pixel_shader) { g_dx_pixel_shader->Release(); g_dx_pixel_shader = nullptr; }
+    if (g_dx_grip_pixel_shader) { g_dx_grip_pixel_shader->Release(); g_dx_grip_pixel_shader = nullptr; }
     if (g_dx_vertex_shader) { g_dx_vertex_shader->Release(); g_dx_vertex_shader = nullptr; }
     if (g_dx_rtv) { g_dx_rtv->Release(); g_dx_rtv = nullptr; }
     if (g_dx_context) { g_dx_context->Release(); g_dx_context = nullptr; }
@@ -276,20 +286,27 @@ bool EnsureDx11Resources(IDXGISwapChain* swap_chain) {
         "VS_OUT main(VS_IN input) { VS_OUT output; output.position = float4(input.position, 0.0, 1.0); return output; }";
     constexpr char pixel_source[] =
         "float4 main() : SV_TARGET { return float4(0.04, 0.32, 0.95, 0.96); }";
+    constexpr char grip_pixel_source[] =
+        "float4 main() : SV_TARGET { return float4(0.78, 0.90, 1.0, 1.0); }";
     ID3DBlob* vertex_blob = nullptr;
     ID3DBlob* pixel_blob = nullptr;
+    ID3DBlob* grip_pixel_blob = nullptr;
     if (!CompileDxShader(vertex_source, "main", "vs_4_0", &vertex_blob) ||
-        !CompileDxShader(pixel_source, "main", "ps_4_0", &pixel_blob)) {
+        !CompileDxShader(pixel_source, "main", "ps_4_0", &pixel_blob) ||
+        !CompileDxShader(grip_pixel_source, "main", "ps_4_0", &grip_pixel_blob)) {
         if (vertex_blob) vertex_blob->Release();
         if (pixel_blob) pixel_blob->Release();
+        if (grip_pixel_blob) grip_pixel_blob->Release();
         return false;
     }
     hr = g_dx_device->CreateVertexShader(vertex_blob->GetBufferPointer(), vertex_blob->GetBufferSize(), nullptr, &g_dx_vertex_shader);
     if (SUCCEEDED(hr)) hr = g_dx_device->CreatePixelShader(pixel_blob->GetBufferPointer(), pixel_blob->GetBufferSize(), nullptr, &g_dx_pixel_shader);
+    if (SUCCEEDED(hr)) hr = g_dx_device->CreatePixelShader(grip_pixel_blob->GetBufferPointer(), grip_pixel_blob->GetBufferSize(), nullptr, &g_dx_grip_pixel_shader);
     const D3D11_INPUT_ELEMENT_DESC input_desc{"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0};
     if (SUCCEEDED(hr)) hr = g_dx_device->CreateInputLayout(&input_desc, 1, vertex_blob->GetBufferPointer(), vertex_blob->GetBufferSize(), &g_dx_input_layout);
     vertex_blob->Release();
     pixel_blob->Release();
+    grip_pixel_blob->Release();
     if (FAILED(hr)) {
         if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: CreateShaders/InputLayout", hr); g_dx_resource_failure_logged = true; }
         return false;
@@ -343,6 +360,7 @@ bool EnsureDxResources(IDXGISwapChain* swap_chain) {
         g_dx_resource_failure_logged = false;
         g_dx_real_swap_chain = swap_chain;
         g_dx_real_swap_chain->AddRef();
+        g_dx_output_window = desc.OutputWindow;
         Log(L"DX11: swap chain format=" + std::to_wstring(static_cast<unsigned long>(desc.BufferDesc.Format)));
         if (!EnsureDx11Resources(swap_chain)) { ReleaseDxResources(); return false; }
         g_dx_resource_width = desc.BufferDesc.Width;
@@ -361,11 +379,51 @@ bool EnsureDxResources(IDXGISwapChain* swap_chain) {
     return g_dx_rtv && g_dx_context && (g_dx_use_native_fallback || g_d2d_target);
 }
 
+void UpdateDxPanelInteraction(float width, float height, float left, float top, float right, float bottom) {
+    if (!g_dx_output_window || !IsWindow(g_dx_output_window)) return;
+    POINT cursor{};
+    if (!GetCursorPos(&cursor) || !ScreenToClient(g_dx_output_window, &cursor)) return;
+    const bool mouse_down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    const bool pressed = mouse_down && !g_dx_mouse_was_down;
+    const bool inside = cursor.x >= left && cursor.x <= right && cursor.y >= top && cursor.y <= bottom;
+    const bool on_resize_grip = cursor.x >= left - 18.0f && cursor.x <= left + 24.0f &&
+                                cursor.y >= bottom - 18.0f && cursor.y <= bottom + 24.0f;
+    if (pressed && on_resize_grip) {
+        g_dx_panel_resizing = true;
+        g_dx_resize_start = cursor;
+        g_dx_resize_start_width = g_dx_panel_width;
+        g_dx_resize_start_height = g_dx_panel_height;
+    } else if (pressed && inside) {
+        // Clique no painel alterna entre o modo compacto e o modo expandido.
+        if (!g_dx_panel_resizing) {
+            const bool compact = g_dx_panel_width <= 380.0f && g_dx_panel_height <= 90.0f;
+            g_dx_panel_width = compact ? 590.0f : 360.0f;
+            g_dx_panel_height = compact ? 140.0f : 82.0f;
+        }
+    }
+    if (g_dx_panel_resizing) {
+        if (mouse_down) {
+            g_dx_panel_width = (std::max)(180.0f, g_dx_resize_start_width +
+                static_cast<float>(g_dx_resize_start.x - cursor.x));
+            g_dx_panel_height = (std::max)(60.0f, g_dx_resize_start_height +
+                static_cast<float>(cursor.y - g_dx_resize_start.y));
+            g_dx_panel_width = (std::min)(g_dx_panel_width, (std::max)(180.0f, width - 56.0f));
+            g_dx_panel_height = (std::min)(g_dx_panel_height, (std::max)(60.0f, height - 40.0f));
+        } else {
+            g_dx_panel_resizing = false;
+        }
+    }
+    g_dx_mouse_was_down = mouse_down;
+}
+
 void DrawDx11Panel(IDXGISwapChain* swap_chain) {
     if (!EnsureDxResources(swap_chain) || !g_dx_use_native_fallback) return;
     const float width = static_cast<float>(g_dx_resource_width), height = static_cast<float>(g_dx_resource_height);
-    const float left = (std::max)(0.0f, width - 590.0f), top = 28.0f;
-    const float right = (std::max)(left, width - 28.0f), bottom = (std::min)(height, top + 82.0f);
+    const float top = 28.0f;
+    const float right = (std::max)(0.0f, width - 28.0f);
+    const float left = (std::max)(0.0f, right - (std::min)(g_dx_panel_width, width));
+    const float bottom = (std::min)(height, top + g_dx_panel_height);
+    UpdateDxPanelInteraction(width, height, left, top, right, bottom);
     const float x0 = left / width * 2.0f - 1.0f, x1 = right / width * 2.0f - 1.0f;
     const float y0 = 1.0f - top / height * 2.0f, y1 = 1.0f - bottom / height * 2.0f;
     const DxPanelVertex vertices[6]{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y0}, {x1, y1}, {x0, y1}};
@@ -412,6 +470,23 @@ void DrawDx11Panel(IDXGISwapChain* swap_chain) {
         g_dx_context->VSSetShader(g_dx_vertex_shader, nullptr, 0);
         g_dx_context->PSSetShader(g_dx_pixel_shader, nullptr, 0);
         g_dx_context->Draw(6, 0);
+
+        // Alça de redimensionamento: um pequeno triângulo claro no canto
+        // inferior esquerdo, onde o mouse pode iniciar o arraste.
+        const float grip = (std::min)(18.0f, (std::min)(right - left, bottom - top));
+        const DxPanelVertex grip_vertices[6]{
+            {left / width * 2.0f - 1.0f, 1.0f - bottom / height * 2.0f},
+            {(left + grip) / width * 2.0f - 1.0f, 1.0f - bottom / height * 2.0f},
+            {left / width * 2.0f - 1.0f, 1.0f - (bottom - grip) / height * 2.0f},
+            {(left + grip) / width * 2.0f - 1.0f, 1.0f - bottom / height * 2.0f},
+            {(left + grip) / width * 2.0f - 1.0f, 1.0f - (bottom - grip) / height * 2.0f},
+            {left / width * 2.0f - 1.0f, 1.0f - (bottom - grip) / height * 2.0f}};
+        if (SUCCEEDED(g_dx_context->Map(g_dx_vertex_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+            std::memcpy(mapped.pData, grip_vertices, sizeof(grip_vertices));
+            g_dx_context->Unmap(g_dx_vertex_buffer, 0);
+            g_dx_context->PSSetShader(g_dx_grip_pixel_shader, nullptr, 0);
+            g_dx_context->Draw(6, 0);
+        }
     } else if (!g_dx_resource_failure_logged) {
         LogHRESULT(L"DX11: Map panel vertex buffer", hr);
         g_dx_resource_failure_logged = true;

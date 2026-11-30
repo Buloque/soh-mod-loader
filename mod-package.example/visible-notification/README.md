@@ -13,7 +13,7 @@ Este pacote instala hooks dentro do processo do SoH e desenha uma notificação 
 
 No caminho DirectX 11, o plugin cria um swap chain dummy oculto apenas para localizar `Present`, instala um trampoline x64 no endereço da implementação e cria o painel com Direct2D/DirectWrite sobre o backbuffer DXGI real.
 
-Essa versão não cria uma janela Win32 separada e não exige recompilar o SoH.
+Essa versão não cria uma janela Win32 separada e não exige recompilar o SoH. Esta build de diagnóstico mantém o painel visível continuamente para confirmar se o hook está entrando nos frames.
 
 ## Conteúdo
 
@@ -37,7 +37,7 @@ Pasta_do_SoH/
 
 4. Execute o jogo usando o backend OpenGL ou DirectX 11.
 
-A mensagem `Mod externo carregado com sucesso` aparecerá dentro do frame do jogo, no canto superior direito, por aproximadamente 10 segundos.
+A mensagem `Mod externo carregado com sucesso` deve permanecer dentro do frame do jogo, no canto superior direito, enquanto o hook estiver ativo.
 
 ## Compatibilidade e segurança
 

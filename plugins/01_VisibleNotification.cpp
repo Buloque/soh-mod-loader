@@ -125,7 +125,7 @@ void EnsureFont(HDC dc) {
 }
 
 void DrawNotification(HDC dc) {
-    if (GetTickCount64() >= g_show_until || !wglGetCurrentContext()) return;
+    if (!wglGetCurrentContext()) return;
     GLint viewport[4]{};
     glGetIntegerv(GL_VIEWPORT, viewport);
     const float width = static_cast<float>(viewport[2]);
@@ -189,7 +189,7 @@ bool EnsureDxResources(IDXGISwapChain* swap_chain) {
 }
 
 void DrawDxNotification(IDXGISwapChain* swap_chain) {
-    if (GetTickCount64() >= g_dx_show_until || !EnsureDxResources(swap_chain)) return;
+    if (!EnsureDxResources(swap_chain)) return;
     DXGI_SWAP_CHAIN_DESC desc{};
     if (FAILED(swap_chain->GetDesc(&desc)) || desc.BufferDesc.Width == 0 || desc.BufferDesc.Height == 0) return;
     const float width = static_cast<float>(desc.BufferDesc.Width), height = static_cast<float>(desc.BufferDesc.Height);

@@ -1,0 +1,6 @@
+{
+  "id": "visible-notification-test",
+  "name": "Visible Notification Test",
+  "version": "0.1.0",
+  "description": "Shows a visible Windows notification when the mod DLL is loaded."
+}

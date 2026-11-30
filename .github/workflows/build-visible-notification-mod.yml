@@ -1,0 +1,44 @@
+name: Build Visible Notification Mod
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'CMakeLists.txt'
+      - 'plugins/01_VisibleNotification.cpp'
+      - 'include/**'
+      - 'mod-package.example/visible-notification/**'
+      - '.github/workflows/build-visible-notification-mod.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-mod:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build visible notification plugin
+        run: cmake --build build --config Release --target visible_notification_plugin --parallel
+
+      - name: Assemble mod ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/mod/plugins | Out-Null
+          Copy-Item build/visible-mod/plugins/01_VisibleNotification.dll build/mod/plugins/01_VisibleNotification.dll -Force
+          Copy-Item mod-package.example/visible-notification/mod.json build/mod/mod.json -Force
+          Copy-Item mod-package.example/visible-notification/README.md build/mod/README.md -Force
+          Copy-Item mod-package.example/visible-notification/scripts build/mod/scripts -Recurse -Force
+          Compress-Archive -Path build/mod/* -DestinationPath soh-visible-notification-mod.zip -Force
+
+      - name: Upload mod ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: soh-visible-notification-mod
+          path: soh-visible-notification-mod.zip
+          if-no-files-found: error

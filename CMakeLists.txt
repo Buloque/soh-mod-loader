@@ -80,6 +80,27 @@ target_compile_definitions(hello_plugin PRIVATE
 target_compile_options(hello_plugin PRIVATE /W4 /EHsc /permissive-)
 target_link_libraries(hello_plugin PRIVATE soh_plugin_api)
 
+add_library(visible_notification_plugin SHARED
+    plugins/01_VisibleNotification.cpp
+)
+set_target_properties(visible_notification_plugin PROPERTIES
+    OUTPUT_NAME "01_VisibleNotification"
+    PREFIX ""
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/visible-mod/plugins"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/visible-mod/plugins"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/visible-mod/plugins"
+    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/visible-mod/plugins"
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/visible-mod/lib"
+)
+target_compile_definitions(visible_notification_plugin PRIVATE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    UNICODE
+    _UNICODE
+)
+target_compile_options(visible_notification_plugin PRIVATE /W4 /EHsc /permissive-)
+target_link_libraries(visible_notification_plugin PRIVATE soh_plugin_api)
+
 add_custom_target(package ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/package/scripts/autorun"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different

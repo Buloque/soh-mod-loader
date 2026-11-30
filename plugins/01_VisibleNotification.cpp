@@ -471,7 +471,13 @@ HRESULT STDMETHODCALLTYPE HookedPresent(IDXGISwapChain* swap_chain, UINT sync_in
         DrawDxNotification(swap_chain);
         g_inside_hook = false;
     }
-    return g_dx_original_present(swap_chain, sync_interval, flags);
+    const HRESULT present_hr = g_dx_original_present(swap_chain, sync_interval, flags);
+    // O SoH pode chamar ResizeBuffers entre dois Present. Não manter RTV,
+    // superfície D2D ou referências ao backbuffer além deste frame; caso
+    // contrário, o DXGI pode rejeitar a troca de tamanho ou o jogo pode usar
+    // um recurso invalidado no frame seguinte.
+    ReleaseDxResources();
+    return present_hr;
 }
 
 void WriteAbsoluteJump(std::uint8_t* address, const void* destination) {

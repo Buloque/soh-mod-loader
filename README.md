@@ -5,6 +5,7 @@ Esqueleto mínimo para um mod loader externo do Ship of Harkinian no Windows x64
 - `version.dll`: proxy que inicia um worker thread fora do `DllMain`, carrega a DLL real de `System32` e procura plugins em `./plugins/`;
 - `plugins/00_HelloWorld.dll`: plugin de teste com a API C estável `SohPluginInitialize`;
 - `plugins/01_VisibleNotification.dll`: overlay de notificação compatível com OpenGL/WGL e DirectX 11;
+- `plugins/02_InputDiagnostic.dll`: diagnóstico observacional de teclado, mouse, foco da janela e DPI via Win32/DXGI;
 - `include/soh_plugin_api.h`: contrato inicial entre o loader e os plugins;
 - `scripts/autorun/example.lua`: placeholder para a futura integração Lua/sol2.
 
@@ -30,7 +31,8 @@ O layout de pacote será criado em `build/package/`:
 build/package/
 ├── version.dll
 ├── plugins/
-│   └── 00_HelloWorld.dll
+│   ├── 00_HelloWorld.dll
+│   └── 02_InputDiagnostic.dll
 └── scripts/autorun/example.lua
 ```
 
@@ -43,6 +45,8 @@ build/package/
 5. Verifique a saída de **DebugView** ou de um depurador: o loader deve registrar que carregou `System32\\version.dll` e `00_HelloWorld.dll`.
 
 O loader não intercepta ainda nenhuma função de gameplay do SoH. O plugin de notificação intercepta as apresentações OpenGL/WGL e DirectX 11 sem exigir recompilar o jogo; para o teste atual, somente o caminho DX11 deve ser usado.
+
+O `02_InputDiagnostic.dll` é deliberadamente somente leitura: ele registra `WM_KEYDOWN/UP`, `WM_CHAR`, movimento/cliques/roda do mouse, foco, captura, `WM_DPICHANGED` e probes periódicos de DPI/tamanho depois de descobrir `OutputWindow` no `IDXGISwapChain`. O log fica em `logs\\input-diagnostic\\input-diagnostic.jsonl` dentro do diretório do jogo. Ele não chama `SendInput`/`PostMessage`, não altera `WPARAM`/`LPARAM` e não acessa estruturas internas do SoH. O roteiro de validação está em [`docs/INPUT_DIAGNOSTIC.md`](docs/INPUT_DIAGNOSTIC.md).
 
 Quando o swap chain DirectX 11 usa `DXGI_FORMAT_R8G8B8A8_UNORM` (28), o plugin usa um fallback nativo D3D11: ele obtém o device/context do swap chain, cria um render-target view, shaders mínimos e desenha uma HUD azul persistente no canto superior direito antes de `Present`. A HUD contém texto bitmap de teste, botão `TEST/ON`, slider percentual e contador de frames para debug. O painel pode ser arrastado pelo corpo para mudar de posição; um clique sem movimento alterna entre o tamanho compacto e o expandido; a alça clara no canto inferior esquerdo permite redimensionamento manual mantendo a âncora direita e o topo estáveis. A interação converte pixels lógicos do mouse para a resolução física do backbuffer e a restauração inclui todos os render targets do contexto. Os recursos ligados ao backbuffer são liberados após cada `Present`, e o redimensionamento da janela foi validado sem crash. Sobreposições que também fazem hook inline do mesmo `Present` ainda podem conflitar conforme a ordem de instalação. Em formatos compatíveis, o caminho D2D continua sendo usado quando sua criação funciona. O caminho OpenGL/WGL permanece experimental e não faz parte do teste atual.
 

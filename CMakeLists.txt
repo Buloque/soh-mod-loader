@@ -111,6 +111,34 @@ target_link_libraries(visible_notification_plugin PRIVATE
     dwrite
 )
 
+add_library(input_diagnostic_plugin SHARED
+    plugins/02_InputDiagnostic.cpp
+)
+set_target_properties(input_diagnostic_plugin PROPERTIES
+    OUTPUT_NAME "02_InputDiagnostic"
+    PREFIX ""
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/package/plugins"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/package/plugins"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/package/plugins"
+    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/package/plugins"
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
+)
+target_compile_definitions(input_diagnostic_plugin PRIVATE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    UNICODE
+    _UNICODE
+    _WIN32_WINNT=0x0A00
+)
+target_compile_options(input_diagnostic_plugin PRIVATE /W4 /EHsc /permissive-)
+target_link_libraries(input_diagnostic_plugin PRIVATE
+    soh_plugin_api
+    d3d11
+    dxgi
+    user32
+    shcore
+)
+
 add_custom_target(package ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/package/scripts/autorun"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -119,6 +147,6 @@ add_custom_target(package ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/autorun/example.lua"
         "${CMAKE_BINARY_DIR}/package/scripts/autorun/example.lua"
-    DEPENDS version_proxy hello_plugin
+    DEPENDS version_proxy hello_plugin input_diagnostic_plugin
     COMMENT "Assembling the runnable package layout"
 )

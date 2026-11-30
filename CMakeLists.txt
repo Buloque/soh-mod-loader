@@ -26,6 +26,7 @@ target_include_directories(soh_plugin_api INTERFACE
 add_library(version_proxy SHARED
     src/version_proxy.cpp
     src/package_loader.cpp
+    src/version_proxy.def
 )
 set_target_properties(version_proxy PROPERTIES
     OUTPUT_NAME "version"

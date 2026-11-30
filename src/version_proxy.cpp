@@ -150,7 +150,7 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
 }
 
 #define FORWARD_VERSION_EXPORT(return_type, name, args, call_args) \
-    extern "C" __declspec(dllexport) return_type WINAPI name args { \
+    extern "C" return_type WINAPI Proxy_##name args { \
         using Function = return_type (WINAPI*) args; \
         static Function function = nullptr; \
         if (!function) function = reinterpret_cast<Function>(RealExport(#name)); \

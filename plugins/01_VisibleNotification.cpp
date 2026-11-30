@@ -369,19 +369,73 @@ void DrawDx11Panel(IDXGISwapChain* swap_chain) {
     const float x0 = left / width * 2.0f - 1.0f, x1 = right / width * 2.0f - 1.0f;
     const float y0 = 1.0f - top / height * 2.0f, y1 = 1.0f - bottom / height * 2.0f;
     const DxPanelVertex vertices[6]{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y0}, {x1, y1}, {x0, y1}};
+
+    // Present pode retornar ao código do jogo no mesmo contexto imediato. Não
+    // deixar o pipeline do painel vazar para o próximo frame do SoH.
+    ID3D11RenderTargetView* old_rtv = nullptr;
+    ID3D11DepthStencilView* old_dsv = nullptr;
+    g_dx_context->OMGetRenderTargets(1, &old_rtv, &old_dsv);
+    ID3D11InputLayout* old_layout = nullptr;
+    ID3D11Buffer* old_vertex_buffer = nullptr;
+    UINT old_stride = 0, old_offset = 0;
+    D3D11_PRIMITIVE_TOPOLOGY old_topology{};
+    g_dx_context->IAGetInputLayout(&old_layout);
+    g_dx_context->IAGetVertexBuffers(0, 1, &old_vertex_buffer, &old_stride, &old_offset);
+    g_dx_context->IAGetPrimitiveTopology(&old_topology);
+    ID3D11VertexShader* old_vs = nullptr;
+    ID3D11PixelShader* old_ps = nullptr;
+    g_dx_context->VSGetShader(&old_vs, nullptr, nullptr);
+    g_dx_context->PSGetShader(&old_ps, nullptr, nullptr);
+    ID3D11BlendState* old_blend = nullptr;
+    FLOAT old_blend_factor[4]{};
+    UINT old_sample_mask = 0;
+    g_dx_context->OMGetBlendState(&old_blend, old_blend_factor, &old_sample_mask);
+    ID3D11DepthStencilState* old_depth_stencil = nullptr;
+    UINT old_stencil_ref = 0;
+    g_dx_context->OMGetDepthStencilState(&old_depth_stencil, &old_stencil_ref);
+    ID3D11RasterizerState* old_rasterizer = nullptr;
+    g_dx_context->RSGetState(&old_rasterizer);
+    D3D11_VIEWPORT old_viewport{};
+    UINT viewport_count = 1;
+    g_dx_context->RSGetViewports(&viewport_count, &old_viewport);
+
     D3D11_MAPPED_SUBRESOURCE mapped{};
     HRESULT hr = g_dx_context->Map(g_dx_vertex_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
-    if (FAILED(hr)) { if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: Map panel vertex buffer", hr); g_dx_resource_failure_logged = true; } return; }
-    std::memcpy(mapped.pData, vertices, sizeof(vertices));
-    g_dx_context->Unmap(g_dx_vertex_buffer, 0);
-    const UINT stride = sizeof(DxPanelVertex), offset = 0;
-    g_dx_context->OMSetRenderTargets(1, &g_dx_rtv, nullptr);
-    g_dx_context->IASetInputLayout(g_dx_input_layout);
-    g_dx_context->IASetVertexBuffers(0, 1, &g_dx_vertex_buffer, &stride, &offset);
-    g_dx_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    g_dx_context->VSSetShader(g_dx_vertex_shader, nullptr, 0);
-    g_dx_context->PSSetShader(g_dx_pixel_shader, nullptr, 0);
-    g_dx_context->Draw(6, 0);
+    if (SUCCEEDED(hr)) {
+        std::memcpy(mapped.pData, vertices, sizeof(vertices));
+        g_dx_context->Unmap(g_dx_vertex_buffer, 0);
+        const UINT stride = sizeof(DxPanelVertex), offset = 0;
+        g_dx_context->OMSetRenderTargets(1, &g_dx_rtv, nullptr);
+        g_dx_context->IASetInputLayout(g_dx_input_layout);
+        g_dx_context->IASetVertexBuffers(0, 1, &g_dx_vertex_buffer, &stride, &offset);
+        g_dx_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        g_dx_context->VSSetShader(g_dx_vertex_shader, nullptr, 0);
+        g_dx_context->PSSetShader(g_dx_pixel_shader, nullptr, 0);
+        g_dx_context->Draw(6, 0);
+    } else if (!g_dx_resource_failure_logged) {
+        LogHRESULT(L"DX11: Map panel vertex buffer", hr);
+        g_dx_resource_failure_logged = true;
+    }
+
+    g_dx_context->OMSetRenderTargets(1, &old_rtv, old_dsv);
+    g_dx_context->IASetInputLayout(old_layout);
+    g_dx_context->IASetVertexBuffers(0, 1, &old_vertex_buffer, &old_stride, &old_offset);
+    g_dx_context->IASetPrimitiveTopology(old_topology);
+    g_dx_context->VSSetShader(old_vs, nullptr, 0);
+    g_dx_context->PSSetShader(old_ps, nullptr, 0);
+    g_dx_context->OMSetBlendState(old_blend, old_blend_factor, old_sample_mask);
+    g_dx_context->OMSetDepthStencilState(old_depth_stencil, old_stencil_ref);
+    g_dx_context->RSSetState(old_rasterizer);
+    if (viewport_count) g_dx_context->RSSetViewports(1, &old_viewport);
+    if (old_rasterizer) old_rasterizer->Release();
+    if (old_depth_stencil) old_depth_stencil->Release();
+    if (old_blend) old_blend->Release();
+    if (old_ps) old_ps->Release();
+    if (old_vs) old_vs->Release();
+    if (old_vertex_buffer) old_vertex_buffer->Release();
+    if (old_layout) old_layout->Release();
+    if (old_dsv) old_dsv->Release();
+    if (old_rtv) old_rtv->Release();
 }
 
 void DrawDxNotification(IDXGISwapChain* swap_chain) {
@@ -414,7 +468,11 @@ HRESULT STDMETHODCALLTYPE HookedPresent(IDXGISwapChain* swap_chain, UINT sync_in
             g_dx_notification_started = true;
             g_dx_show_until = GetTickCount64() + 10000;
         }
-        DrawDxNotification(swap_chain);
+        __try {
+            DrawDxNotification(swap_chain);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            Log(L"DX11: exceção SEH durante o desenho; overlay desabilitado neste frame.");
+        }
         g_inside_hook = false;
     }
     return g_dx_original_present(swap_chain, sync_interval, flags);

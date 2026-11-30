@@ -501,7 +501,89 @@ A instalação deve ser reversível: remover `version.dll`, `plugins/` e `script
 - testar coexistência com ReShade, Steam Input e outros plugins;
 - gerar pacote Release reproduzível no GitHub Actions.
 
-## 18. Conclusão
+## 18. Requisitos adicionais de robustez
+
+Esta seção incorpora a revisão técnica do projeto e transforma seus pontos principais em requisitos explícitos para a implementação completa.
+
+### 18.1 Prontidão do jogo e ciclo de vida
+
+O bootstrap pode carregar o proxy imediatamente, mas não deve instalar scanner AOB, hooks ou acessar estruturas do SoH antes de o processo estar pronto. O `02_SoHHooks.dll` deve aguardar o módulo principal, a janela SDL, o subsistema de gameplay e a validação da versão. O hook de frame só deve ser ativado depois que o contexto de jogo for obtido com sucesso.
+
+O desligamento deve ocorrer antes de `DLL_PROCESS_DETACH`: impedir novos eventos Lua, drenar ou descartar comandos, desregistrar callbacks, remover trampolines/MinHook, fechar logs, destruir o `sol::state` e chamar `SohPluginShutdown` em ordem reversa. O `DLL_PROCESS_DETACH` não deve executar trabalho pesado; deve ser apenas uma proteção final.
+
+### 18.2 Modelo de threads
+
+O `SohFrameEvent` deve ser publicado na thread de simulação/gameplay, nunca na thread de renderização ou de ImGui. Setters Lua e input devem inserir comandos em uma fila MPSC protegida por mutex, ou em uma fila lock-free devidamente testada. A fila é consumida exclusivamente na thread de gameplay.
+
+Lua não deve executar callbacks concorrentes. A fila deve ter limite de capacidade, os callbacks devem ser removidos antes do `userdata` correspondente ser destruído e os produtores devem ser bloqueados durante o shutdown.
+
+### 18.3 Barramento de serviços
+
+Prefixos numéricos continuam úteis para a ordem inicial, mas não devem ser uma dependência funcional. O `CoreServices.dll` deve atuar como service locator e barramento pub/sub:
+
+```text
+CoreServices
+    ├── registro de serviços e callbacks
+    ├── on_frame / on_scene_load / on_input_poll
+    ├── fila de comandos
+    └── lifecycle e shutdown
+
+SoHHooks        ── publica eventos
+ScriptLoader    ── assina eventos
+VanillaMouseKbd ── assina/publica input
+```
+
+Cada assinatura deve retornar um token invalidável, e o dispatch deve tolerar inscrição ou remoção durante a execução.
+
+### 18.4 Identificação exata da build e ABI
+
+Offsets e headers espelhados só podem ser ativados quando o executável corresponder exatamente ao manifesto suportado. O manifesto deve incluir SHA-256 de `soh.exe`, `PE TimeDateStamp`, tamanho da imagem, arquitetura, assinaturas e offsets:
+
+```json
+{
+  "name": "soh-8.0.5",
+  "sha256": "...",
+  "pe_timestamp": "...",
+  "image_size": "...",
+  "pointer_size": 8,
+  "signatures": {},
+  "offsets": {}
+}
+```
+
+Uma divergência deve impedir hooks e acesso às structs, mesmo que uma assinatura pareça coincidir. Os headers espelhados devem ficar isolados no `02_SoHHooks.dll`, usar tipos de largura fixa e validar ABI com `static_assert(sizeof(...))` e `static_assert(offsetof(...))`. `#pragma pack` só deve ser usado quando exigido pela ABI validada, com escopo local e `push/pop`.
+
+### 18.5 Estado de UI e composição de input
+
+O snapshot do host deve incluir estado explícito de interface:
+
+```cpp
+struct SohUiState {
+    bool gameplay_active;
+    bool cursor_captured;
+    bool paused;
+    bool dialog_open;
+    bool inventory_open;
+    bool imgui_wants_mouse;
+    bool imgui_wants_keyboard;
+};
+```
+
+O plugin de mouse só deve capturar o cursor e aplicar deltas de câmera quando o gameplay estiver ativo e nenhuma UI tiver prioridade. Ao entrar em pausa, inventário, diálogo ou ImGui, o cursor deve ser liberado e os deltas não devem mover a câmera.
+
+Input externo deve ser composto, nunca sobrescrito: flags devem ser combinadas, eixos devem seguir uma política documentada de soma/clamp/prioridade e cada plugin deve preservar contribuições físicas e de outros plugins quando não houver override explícito.
+
+### 18.6 Observabilidade
+
+Além de `OutputDebugStringW`, o host deve manter `./logs/soh-mod-loader.log`. Cada linha deve conter timestamp, severidade (`INFO`, `WARN` ou `ERROR`) e origem do plugin. O logger precisa ser thread-safe, limitar o tamanho do arquivo e evitar bloqueio de disco na thread de gameplay.
+
+### 18.7 Sandbox do Lua
+
+`package.path` deve apontar somente para `./scripts/` e diretórios permitidos. `package.cpath` deve ficar vazio ou restrito a módulos aprovados; `require` não deve carregar DLLs arbitrárias fora da área autorizada. `io`, `os` e `debug` permanecem desabilitados por padrão.
+
+Deve existir um limite opcional de instruções por callback usando `lua_sethook`, interrompendo loops infinitos com erro controlado. Operações nativas longas não devem depender desse limite; elas devem ser assíncronas ou enfileiradas.
+
+## 19. Conclusão
 
 O modloader é um sistema de bootstrap externo: `version.dll` entra no processo, preserva a API legítima do Windows e carrega plugins independentes. A lógica do jogo deve permanecer fora da proxy, em módulos especializados.
 

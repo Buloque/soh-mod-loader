@@ -16,6 +16,7 @@ Plugin experimental de diagnóstico para o loader externo do Ship of Harkinian. 
 - `session_summary` no encerramento, com contadores de teclado, caracteres, movimento/cliques, roda e raw input.
 - Descoberta da janela, troca de `HWND` e instalação/remoção segura dos hooks.
 - `window_candidate_rejected` para janelas minimizadas ou com área cliente `0×0`.
+- O probe também rejeita janelas auxiliares menores que 320×200, candidatos que não estão em primeiro plano durante a seleção inicial e trocas para candidatos que não são a janela em primeiro plano. Isso evita alternância entre swap chains auxiliares.
 - `stuck_key_candidate` quando uma tecla estava marcada como pressionada no momento de perda de foco, `WM_ACTIVATEAPP(FALSE)` ou shutdown.
 
 ## Saída

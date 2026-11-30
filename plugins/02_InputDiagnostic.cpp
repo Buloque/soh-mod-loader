@@ -54,6 +54,7 @@ std::uint64_t g_mouse_wheel_count = 0;
 std::uint64_t g_raw_input_count = 0;
 std::uint64_t g_window_switch_count = 0;
 std::array<bool, 256> g_keys_down{};
+ULONGLONG g_last_window_switch = 0;
 thread_local bool g_in_present = false;
 thread_local bool g_in_window_proc = false;
 
@@ -164,12 +165,34 @@ void AttachWindow(HWND window) {
         Log("window_candidate_rejected", U("hwnd", reinterpret_cast<std::uintptr_t>(window)) + ',' + S("reason", "invalid_or_minimized_client"));
         return;
     }
+    const LONG width = client.right - client.left;
+    const LONG height = client.bottom - client.top;
+    if (width < 320 || height < 200) {
+        Log("window_candidate_rejected", U("hwnd", reinterpret_cast<std::uintptr_t>(window)) + ',' +
+            I("client_width", width) + ',' + I("client_height", height) + ',' +
+            S("reason", "auxiliary_window_too_small"));
+        return;
+    }
+    const HWND foreground = GetForegroundWindow();
+    if (!g_window && foreground && foreground != window) {
+        Log("window_candidate_rejected", U("hwnd", reinterpret_cast<std::uintptr_t>(window)) + ',' +
+            S("reason", "not_foreground_initial_candidate"));
+        return;
+    }
+    if (g_window && foreground != window) {
+        // Não troque a janela principal por uma swap chain auxiliar que esteja
+        // sendo apresentada em paralelo. Durante Alt-Tab, mantemos a janela
+        // atual apenas para observar a perda de foco.
+        return;
+    }
+    if (GetTickCount64() - g_last_window_switch < 250) return;
     if (g_window) DetachWindow("swapchain_window_changed");
     g_window = window;
     g_original_window_proc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&WindowProcHook)));
     if (g_original_window_proc) {
         g_window_hook_installed = true;
         ++g_window_switch_count;
+        g_last_window_switch = GetTickCount64();
         Log("window_attached", U("hwnd", reinterpret_cast<std::uintptr_t>(window)));
         LogWindowGeometry("present_attach");
     }

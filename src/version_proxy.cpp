@@ -25,6 +25,14 @@ void PluginLog(const wchar_t* message) {
     Log(message ? message : L"<plugin emitted a null log message>");
 }
 
+bool InitializePluginSafely(SohPluginInitializeFn initialize, const SohPluginContext* context) {
+    __try {
+        return initialize(context);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 bool LoadRealVersionDll() {
     wchar_t system_directory[MAX_PATH]{};
     const UINT length = GetSystemDirectoryW(system_directory, MAX_PATH);
@@ -108,12 +116,7 @@ void LoadPlugins() {
             &PluginLog,
         };
 
-        bool initialized = false;
-        __try {
-            initialized = initialize(&context);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            Log(L"Plugin raised an exception during initialization: " + path.filename().wstring());
-        }
+        const bool initialized = InitializePluginSafely(initialize, &context);
 
         if (!initialized) {
             Log(L"Plugin initialization failed: " + path.filename().wstring());

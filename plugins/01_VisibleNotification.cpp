@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <d3d11.h>
+#include <d3dcompiler.h>
 #include <dxgi.h>
 #include <d2d1.h>
 #include <dwrite.h>
@@ -24,6 +25,7 @@
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "d3dcompiler.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")
@@ -62,7 +64,23 @@ IDWriteFactory* g_dwrite_factory = nullptr;
 ID2D1RenderTarget* g_d2d_target = nullptr;
 ID2D1SolidColorBrush* g_d2d_brush = nullptr;
 IDWriteTextFormat* g_dwrite_format = nullptr;
+ID3D11Device* g_dx_device = nullptr;
+ID3D11DeviceContext* g_dx_context = nullptr;
+ID3D11RenderTargetView* g_dx_rtv = nullptr;
+ID3D11VertexShader* g_dx_vertex_shader = nullptr;
+ID3D11PixelShader* g_dx_pixel_shader = nullptr;
+ID3D11InputLayout* g_dx_input_layout = nullptr;
+ID3D11Buffer* g_dx_vertex_buffer = nullptr;
+UINT g_dx_resource_width = 0;
+UINT g_dx_resource_height = 0;
+DXGI_FORMAT g_dx_resource_format = DXGI_FORMAT_UNKNOWN;
+bool g_dx_use_native_fallback = false;
 bool g_dx_resource_failure_logged = false;
+
+struct DxPanelVertex {
+    float x;
+    float y;
+};
 
 BOOL WINAPI HookedWglSwapBuffers(HDC dc);
 HRESULT STDMETHODCALLTYPE HookedPresent(IDXGISwapChain* swap_chain, UINT sync_interval, UINT flags);
@@ -204,75 +222,173 @@ void ReleaseDxResources() {
     if (g_dwrite_format) { g_dwrite_format->Release(); g_dwrite_format = nullptr; }
     if (g_dwrite_factory) { g_dwrite_factory->Release(); g_dwrite_factory = nullptr; }
     if (g_d2d_factory) { g_d2d_factory->Release(); g_d2d_factory = nullptr; }
+    if (g_dx_vertex_buffer) { g_dx_vertex_buffer->Release(); g_dx_vertex_buffer = nullptr; }
+    if (g_dx_input_layout) { g_dx_input_layout->Release(); g_dx_input_layout = nullptr; }
+    if (g_dx_pixel_shader) { g_dx_pixel_shader->Release(); g_dx_pixel_shader = nullptr; }
+    if (g_dx_vertex_shader) { g_dx_vertex_shader->Release(); g_dx_vertex_shader = nullptr; }
+    if (g_dx_rtv) { g_dx_rtv->Release(); g_dx_rtv = nullptr; }
+    if (g_dx_context) { g_dx_context->Release(); g_dx_context = nullptr; }
+    if (g_dx_device) { g_dx_device->Release(); g_dx_device = nullptr; }
     if (g_dx_real_swap_chain) { g_dx_real_swap_chain->Release(); g_dx_real_swap_chain = nullptr; }
-    g_dx_resource_failure_logged = false;
+    g_dx_resource_width = 0;
+    g_dx_resource_height = 0;
+    g_dx_resource_format = DXGI_FORMAT_UNKNOWN;
+    g_dx_use_native_fallback = false;
 }
 
-bool EnsureDxResources(IDXGISwapChain* swap_chain) {
-    if (g_dx_real_swap_chain != swap_chain) {
-        ReleaseDxResources();
-        g_dx_real_swap_chain = swap_chain;
-        g_dx_real_swap_chain->AddRef();
-    }
-    if (g_d2d_target) return true;
-    HRESULT hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &g_d2d_factory);
+bool CompileDxShader(const char* source, const char* entry, const char* target, ID3DBlob** blob) {
+    ID3DBlob* errors = nullptr;
+    const HRESULT hr = D3DCompile(source, std::strlen(source), nullptr, nullptr, nullptr, entry, target,
+                                  D3DCOMPILE_ENABLE_STRICTNESS, 0, blob, &errors);
     if (FAILED(hr)) {
-        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: D2D1CreateFactory", hr); g_dx_resource_failure_logged = true; }
-        ReleaseDxResources();
+        LogHRESULT(entry, hr);
+        if (errors) errors->Release();
         return false;
     }
-    hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&g_dwrite_factory));
+    if (errors) errors->Release();
+    return true;
+}
+
+bool EnsureDx11Resources(IDXGISwapChain* swap_chain) {
+    HRESULT hr = swap_chain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&g_dx_device));
     if (FAILED(hr)) {
-        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: DWriteCreateFactory", hr); g_dx_resource_failure_logged = true; }
-        ReleaseDxResources();
+        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: IDXGISwapChain::GetDevice", hr); g_dx_resource_failure_logged = true; }
         return false;
     }
-    hr = g_dwrite_factory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                                             DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 24.0f,
-                                             L"pt-BR", &g_dwrite_format);
+    g_dx_device->GetImmediateContext(&g_dx_context);
+
+    ID3D11Texture2D* back_buffer = nullptr;
+    hr = swap_chain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&back_buffer));
     if (FAILED(hr)) {
-        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: CreateTextFormat", hr); g_dx_resource_failure_logged = true; }
-        ReleaseDxResources();
+        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: GetBuffer ID3D11Texture2D", hr); g_dx_resource_failure_logged = true; }
         return false;
     }
-    IDXGISurface* surface = nullptr;
-    DXGI_SWAP_CHAIN_DESC desc{};
-    hr = swap_chain->GetDesc(&desc);
+    hr = g_dx_device->CreateRenderTargetView(back_buffer, nullptr, &g_dx_rtv);
+    back_buffer->Release();
     if (FAILED(hr)) {
-        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: IDXGISwapChain::GetDesc", hr); g_dx_resource_failure_logged = true; }
-        ReleaseDxResources();
+        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: CreateRenderTargetView", hr); g_dx_resource_failure_logged = true; }
         return false;
     }
-    Log(L"DX11: swap chain format=" + std::to_wstring(static_cast<unsigned long>(desc.BufferDesc.Format)));
-    hr = swap_chain->GetBuffer(0, __uuidof(IDXGISurface), reinterpret_cast<void**>(&surface));
-    if (FAILED(hr) && !g_dx_resource_failure_logged) LogHRESULT(L"DX11: IDXGISwapChain::GetBuffer IDXGISurface", hr);
-    if (SUCCEEDED(hr)) {
-        D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
-            D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(desc.BufferDesc.Format, D2D1_ALPHA_MODE_IGNORE));
-        hr = g_d2d_factory->CreateDxgiSurfaceRenderTarget(surface, &props, &g_d2d_target);
-        if (FAILED(hr) && !g_dx_resource_failure_logged) LogHRESULT(L"DX11: CreateDxgiSurfaceRenderTarget", hr);
-        surface->Release();
-    }
-    if (FAILED(hr) || !g_d2d_target) {
-        g_dx_resource_failure_logged = true;
-        ReleaseDxResources();
+
+    constexpr char vertex_source[] =
+        "struct VS_IN { float2 position : POSITION; };"
+        "struct VS_OUT { float4 position : SV_POSITION; };"
+        "VS_OUT main(VS_IN input) { VS_OUT output; output.position = float4(input.position, 0.0, 1.0); return output; }";
+    constexpr char pixel_source[] =
+        "float4 main() : SV_TARGET { return float4(0.04, 0.32, 0.95, 0.96); }";
+    ID3DBlob* vertex_blob = nullptr;
+    ID3DBlob* pixel_blob = nullptr;
+    if (!CompileDxShader(vertex_source, "main", "vs_4_0", &vertex_blob) ||
+        !CompileDxShader(pixel_source, "main", "ps_4_0", &pixel_blob)) {
+        if (vertex_blob) vertex_blob->Release();
+        if (pixel_blob) pixel_blob->Release();
         return false;
     }
-    hr = g_d2d_target->CreateSolidColorBrush(D2D1::ColorF(0.08f, 0.11f, 0.17f, 0.92f), &g_d2d_brush);
+    hr = g_dx_device->CreateVertexShader(vertex_blob->GetBufferPointer(), vertex_blob->GetBufferSize(), nullptr, &g_dx_vertex_shader);
+    if (SUCCEEDED(hr)) hr = g_dx_device->CreatePixelShader(pixel_blob->GetBufferPointer(), pixel_blob->GetBufferSize(), nullptr, &g_dx_pixel_shader);
+    const D3D11_INPUT_ELEMENT_DESC input_desc{"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0};
+    if (SUCCEEDED(hr)) hr = g_dx_device->CreateInputLayout(&input_desc, 1, vertex_blob->GetBufferPointer(), vertex_blob->GetBufferSize(), &g_dx_input_layout);
+    vertex_blob->Release();
+    pixel_blob->Release();
     if (FAILED(hr)) {
-        if (!g_dx_resource_failure_logged) LogHRESULT(L"DX11: CreateSolidColorBrush", hr);
-        ReleaseDxResources();
+        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: CreateShaders/InputLayout", hr); g_dx_resource_failure_logged = true; }
+        return false;
+    }
+
+    const D3D11_BUFFER_DESC buffer_desc{sizeof(DxPanelVertex) * 6, D3D11_USAGE_DYNAMIC, D3D11_BIND_VERTEX_BUFFER,
+                                        D3D11_CPU_ACCESS_WRITE, 0, 0};
+    hr = g_dx_device->CreateBuffer(&buffer_desc, nullptr, &g_dx_vertex_buffer);
+    if (FAILED(hr)) {
+        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: CreateBuffer panel", hr); g_dx_resource_failure_logged = true; }
         return false;
     }
     return true;
 }
 
+bool EnsureD2DResources(IDXGISwapChain* swap_chain, const DXGI_SWAP_CHAIN_DESC& desc) {
+    HRESULT hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &g_d2d_factory);
+    if (FAILED(hr)) { if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: D2D1CreateFactory", hr); g_dx_resource_failure_logged = true; } return false; }
+    hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&g_dwrite_factory));
+    if (SUCCEEDED(hr)) hr = g_dwrite_factory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+        DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 24.0f, L"pt-BR", &g_dwrite_format);
+    IDXGISurface* surface = nullptr;
+    if (SUCCEEDED(hr)) hr = swap_chain->GetBuffer(0, __uuidof(IDXGISurface), reinterpret_cast<void**>(&surface));
+    if (SUCCEEDED(hr)) {
+        const auto props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(desc.BufferDesc.Format, D2D1_ALPHA_MODE_IGNORE));
+        hr = g_d2d_factory->CreateDxgiSurfaceRenderTarget(surface, &props, &g_d2d_target);
+        surface->Release();
+        surface = nullptr;
+    }
+    if (SUCCEEDED(hr)) hr = g_d2d_target->CreateSolidColorBrush(D2D1::ColorF(0.08f, 0.11f, 0.17f, 0.92f), &g_d2d_brush);
+    if (FAILED(hr)) {
+        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: D2D resource creation", hr); g_dx_resource_failure_logged = true; }
+        if (surface) surface->Release();
+        if (g_d2d_target) { g_d2d_target->Release(); g_d2d_target = nullptr; }
+        return false;
+    }
+    return true;
+}
+
+bool EnsureDxResources(IDXGISwapChain* swap_chain) {
+    DXGI_SWAP_CHAIN_DESC desc{};
+    HRESULT hr = swap_chain->GetDesc(&desc);
+    if (FAILED(hr) || desc.BufferDesc.Width == 0 || desc.BufferDesc.Height == 0) {
+        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: IDXGISwapChain::GetDesc", hr); g_dx_resource_failure_logged = true; }
+        return false;
+    }
+    if (g_dx_real_swap_chain != swap_chain || g_dx_resource_width != desc.BufferDesc.Width ||
+        g_dx_resource_height != desc.BufferDesc.Height || g_dx_resource_format != desc.BufferDesc.Format) {
+        ReleaseDxResources();
+        g_dx_resource_failure_logged = false;
+        g_dx_real_swap_chain = swap_chain;
+        g_dx_real_swap_chain->AddRef();
+        Log(L"DX11: swap chain format=" + std::to_wstring(static_cast<unsigned long>(desc.BufferDesc.Format)));
+        if (!EnsureDx11Resources(swap_chain)) { ReleaseDxResources(); return false; }
+        g_dx_resource_width = desc.BufferDesc.Width;
+        g_dx_resource_height = desc.BufferDesc.Height;
+        g_dx_resource_format = desc.BufferDesc.Format;
+        g_dx_use_native_fallback = desc.BufferDesc.Format == DXGI_FORMAT_R8G8B8A8_UNORM;
+        if (!g_dx_use_native_fallback) {
+            if (!EnsureD2DResources(swap_chain, desc)) {
+                Log(L"DX11: D2D indisponível; usando painel nativo DX11.");
+                g_dx_use_native_fallback = true;
+            }
+        } else {
+            Log(L"DX11: R8G8B8A8_UNORM detectado; usando fallback nativo DX11.");
+        }
+    }
+    return g_dx_rtv && g_dx_context && (g_dx_use_native_fallback || g_d2d_target);
+}
+
+void DrawDx11Panel(IDXGISwapChain* swap_chain) {
+    if (!EnsureDxResources(swap_chain) || !g_dx_use_native_fallback) return;
+    const float width = static_cast<float>(g_dx_resource_width), height = static_cast<float>(g_dx_resource_height);
+    const float left = (std::max)(0.0f, width - 590.0f), top = 28.0f;
+    const float right = (std::max)(left, width - 28.0f), bottom = (std::min)(height, top + 82.0f);
+    const float x0 = left / width * 2.0f - 1.0f, x1 = right / width * 2.0f - 1.0f;
+    const float y0 = 1.0f - top / height * 2.0f, y1 = 1.0f - bottom / height * 2.0f;
+    const DxPanelVertex vertices[6]{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y0}, {x1, y1}, {x0, y1}};
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    HRESULT hr = g_dx_context->Map(g_dx_vertex_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+    if (FAILED(hr)) { if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: Map panel vertex buffer", hr); g_dx_resource_failure_logged = true; } return; }
+    std::memcpy(mapped.pData, vertices, sizeof(vertices));
+    g_dx_context->Unmap(g_dx_vertex_buffer, 0);
+    const UINT stride = sizeof(DxPanelVertex), offset = 0;
+    g_dx_context->OMSetRenderTargets(1, &g_dx_rtv, nullptr);
+    g_dx_context->IASetInputLayout(g_dx_input_layout);
+    g_dx_context->IASetVertexBuffers(0, 1, &g_dx_vertex_buffer, &stride, &offset);
+    g_dx_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    g_dx_context->VSSetShader(g_dx_vertex_shader, nullptr, 0);
+    g_dx_context->PSSetShader(g_dx_pixel_shader, nullptr, 0);
+    g_dx_context->Draw(6, 0);
+}
+
 void DrawDxNotification(IDXGISwapChain* swap_chain) {
     if (!EnsureDxResources(swap_chain)) return;
-    DXGI_SWAP_CHAIN_DESC desc{};
-    if (FAILED(swap_chain->GetDesc(&desc)) || desc.BufferDesc.Width == 0 || desc.BufferDesc.Height == 0) return;
-    const float width = static_cast<float>(desc.BufferDesc.Width), height = static_cast<float>(desc.BufferDesc.Height);
-    const D2D1_RECT_F panel{(std::max)(0.0f, width - 590.0f), 28.0f, width - 28.0f, 110.0f};
+    if (g_dx_use_native_fallback) { DrawDx11Panel(swap_chain); return; }
+    const float width = static_cast<float>(g_dx_resource_width), height = static_cast<float>(g_dx_resource_height);
+    const D2D1_RECT_F panel{(std::max)(0.0f, width - 590.0f), 28.0f, width - 28.0f, (std::min)(height, 110.0f)};
     g_d2d_target->BeginDraw();
     g_d2d_target->FillRectangle(panel, g_d2d_brush);
     g_d2d_brush->SetColor(D2D1::ColorF(0.35f, 0.67f, 1.0f, 1.0f));
@@ -280,10 +396,10 @@ void DrawDxNotification(IDXGISwapChain* swap_chain) {
     g_d2d_brush->SetColor(D2D1::ColorF(D2D1::ColorF::White));
     g_d2d_target->DrawText(L"Mod externo carregado com sucesso", 32, g_dwrite_format,
                            D2D1::RectF(panel.left + 30.0f, panel.top + 22.0f, panel.right - 20.0f, panel.bottom), g_d2d_brush);
-    const HRESULT hr = g_d2d_target->EndDraw();
-    if (FAILED(hr)) {
-        LogHRESULT(L"DX11: D2D EndDraw", hr);
-        if (hr == D2DERR_RECREATE_TARGET) ReleaseDxResources();
+    const HRESULT end_hr = g_d2d_target->EndDraw();
+    if (FAILED(end_hr)) {
+        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: D2D EndDraw", end_hr); g_dx_resource_failure_logged = true; }
+        if (end_hr == D2DERR_RECREATE_TARGET) ReleaseDxResources();
     }
 }
 

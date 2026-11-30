@@ -11,9 +11,9 @@ Este pacote instala hooks dentro do processo do SoH e desenha uma notificação 
 - desenha um painel e texto usando o contexto OpenGL atual;
 - chama a função original para apresentar o frame.
 
-No caminho DirectX 11, o plugin cria um swap chain dummy oculto apenas para localizar `Present`, instala um trampoline x64 no endereço da implementação e cria o painel com Direct2D/DirectWrite sobre o backbuffer DXGI real.
+No caminho DirectX 11, o plugin cria um swap chain dummy oculto apenas para localizar `Present` e instala um trampoline x64 no endereço da implementação. Em formatos compatíveis, o painel usa Direct2D/DirectWrite sobre o backbuffer DXGI real. Para `DXGI_FORMAT_R8G8B8A8_UNORM` (28), usa um fallback nativo D3D11 com `ID3D11RenderTargetView`, shaders mínimos compilados por `D3DCompile` e um vertex buffer dinâmico.
 
-Essa versão não cria uma janela Win32 separada e não exige recompilar o SoH. Esta build de diagnóstico mantém o painel visível continuamente para confirmar se o hook está entrando nos frames.
+Essa versão não cria uma janela Win32 separada e não exige recompilar o SoH. Esta build de diagnóstico mantém o painel visível continuamente para confirmar se o hook está entrando nos frames. O painel azul do fallback nativo é apenas diagnóstico e pode não desenhar texto; os recursos são recriados para uma nova swap chain ou resize e liberados no shutdown.
 
 ## Conteúdo
 

@@ -105,6 +105,7 @@ target_link_libraries(visible_notification_plugin PRIVATE
     gdi32
     psapi
     d3d11
+    d3dcompiler
     dxgi
     d2d1
     dwrite

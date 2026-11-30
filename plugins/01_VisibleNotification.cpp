@@ -241,7 +241,7 @@ bool CompileDxShader(const char* source, const char* entry, const char* target, 
     const HRESULT hr = D3DCompile(source, std::strlen(source), nullptr, nullptr, nullptr, entry, target,
                                   D3DCOMPILE_ENABLE_STRICTNESS, 0, blob, &errors);
     if (FAILED(hr)) {
-        LogHRESULT(entry, hr);
+        LogHRESULT(L"DX11: D3DCompile shader", hr);
         if (errors) errors->Release();
         return false;
     }

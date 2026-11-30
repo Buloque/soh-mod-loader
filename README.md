@@ -1,0 +1,62 @@
+# SoH Mod Loader — projeto inicial
+
+Esqueleto mínimo para um mod loader externo do Ship of Harkinian no Windows x64. Ele contém:
+
+- `version.dll`: proxy que inicia um worker thread fora do `DllMain`, carrega a DLL real de `System32` e procura plugins em `./plugins/`;
+- `plugins/00_HelloWorld.dll`: plugin de teste com a API C estável `SohPluginInitialize`;
+- `include/soh_plugin_api.h`: contrato inicial entre o loader e os plugins;
+- `scripts/autorun/example.lua`: placeholder para a futura integração Lua/sol2.
+
+## Requisitos
+
+- Windows x64;
+- Visual Studio 2022 com o workload **Desktop development with C++**;
+- CMake 3.21 ou mais recente;
+- uma cópia do `soh.exe` para o teste de integração.
+
+## Compilar
+
+No **Developer Command Prompt for VS 2022**:
+
+```bat
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
+```
+
+O layout de pacote será criado em `build/package/`:
+
+```text
+build/package/
+├── version.dll
+├── plugins/
+│   └── 00_HelloWorld.dll
+└── scripts/autorun/example.lua
+```
+
+## Testar com o SoH
+
+1. Faça backup do diretório do jogo.
+2. Copie `build/package/version.dll` para a pasta que contém `soh.exe`.
+3. Copie `build/package/plugins/` e `build/package/scripts/` para a mesma pasta.
+4. Inicie o jogo normalmente.
+5. Verifique a saída de **DebugView** ou de um depurador: o loader deve registrar que carregou `System32\\version.dll` e `00_HelloWorld.dll`.
+
+O loader não intercepta ainda nenhuma função do SoH. A resolução de símbolos, MinHook, structs espelhadas e Lua/sol2 ficam para as próximas fases.
+
+## Contrato de plugin
+
+Um plugin deve exportar:
+
+```cpp
+extern "C" __declspec(dllexport)
+bool SohPluginInitialize(const SohPluginContext* context);
+```
+
+A inicialização ocorre em uma thread criada pelo proxy, depois do retorno de `DllMain`. Plugins são carregados em ordem alfabética pelo nome do arquivo. O contexto atual oferece a versão da API, os diretórios do jogo/plugin e uma função de log para `OutputDebugStringW`.
+
+## Observações de segurança e compatibilidade
+
+- Não coloque inicialização pesada em `DllMain`.
+- Este esqueleto mantém os plugins carregados até o encerramento do processo; isso evita descarregamento inseguro durante `DLL_PROCESS_DETACH`.
+- A DLL real é carregada por caminho absoluto usando `LOAD_LIBRARY_SEARCH_SYSTEM32`, evitando recursão do proxy.
+- A ABI dos structs do jogo ainda não faz parte da API; não use ponteiros internos do SoH neste estágio.

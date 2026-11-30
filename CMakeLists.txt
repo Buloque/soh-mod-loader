@@ -1,0 +1,77 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(SoHModLoader
+    VERSION 0.1.0
+    DESCRIPTION "Minimal external plugin loader skeleton for Ship of Harkinian"
+    LANGUAGES CXX
+)
+
+if(NOT WIN32)
+    message(FATAL_ERROR "This project targets Windows only.")
+endif()
+
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "Configure this project with a 64-bit generator (x64).")
+endif()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+add_library(soh_plugin_api INTERFACE)
+target_include_directories(soh_plugin_api INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+
+add_library(version_proxy SHARED
+    src/version_proxy.cpp
+)
+set_target_properties(version_proxy PROPERTIES
+    OUTPUT_NAME "version"
+    PREFIX ""
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/package"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/package"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/package"
+    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/package"
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
+)
+target_compile_definitions(version_proxy PRIVATE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    UNICODE
+    _UNICODE
+)
+target_compile_options(version_proxy PRIVATE /W4 /EHsc /permissive-)
+
+add_library(hello_plugin SHARED
+    plugins/00_HelloWorld.cpp
+)
+set_target_properties(hello_plugin PROPERTIES
+    OUTPUT_NAME "00_HelloWorld"
+    PREFIX ""
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/package/plugins"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/package/plugins"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/package/plugins"
+    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/package/plugins"
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
+)
+target_compile_definitions(hello_plugin PRIVATE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    UNICODE
+    _UNICODE
+)
+target_compile_options(hello_plugin PRIVATE /W4 /EHsc /permissive-)
+target_link_libraries(hello_plugin PRIVATE soh_plugin_api)
+
+add_custom_target(package ALL
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/package/scripts/autorun"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/README.md"
+        "${CMAKE_BINARY_DIR}/package/README.md"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/autorun/example.lua"
+        "${CMAKE_BINARY_DIR}/package/scripts/autorun/example.lua"
+    DEPENDS version_proxy hello_plugin
+    COMMENT "Assembling the runnable package layout"
+)

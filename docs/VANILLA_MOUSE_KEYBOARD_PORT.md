@@ -1,5 +1,13 @@
 # Port completo do Vanilla Mouse/Keyboard para o SoH Mod Loader
 
+## Etapa 2 implementada: fingerprint e descoberta segura
+
+O target `03_VanillaMouseKeyboard.dll` foi adicionado ao pacote completo. Nesta etapa o plugin é somente leitura: identifica o módulo principal, registra o fingerprint PE, prepara a busca em seções executáveis e valida endereços encontrados com `VirtualQuery`. Ele não instala hooks, não acessa `PlayState`, `Player`, câmera ou `Input`, e não injeta ações.
+
+As entradas `play_update`, `input_update` e `game_state_main` existem no scanner como assinaturas desabilitadas. `supported_build` permanece falso até que uma build exata do SoH seja obtida, analisada e tenha padrões revisados. Assim, uma build desconhecida carrega o plugin em modo inerte em vez de receber um AOB especulativo.
+
+O log esperado inclui `runtime_bridge_fingerprint`, uma linha `runtime_bridge_signature` para cada símbolo e `runtime_bridge_ready=false; reason=no_reviewed_build_signature`. O arquivo detalhado da etapa está em [`docs/VANILLA_MOUSE_KEYBOARD_PORT.md`](VANILLA_MOUSE_KEYBOARD_PORT.md), e o próximo marco é o modo shadow de input, ainda sem modificar a estrutura do jogo.
+
 ## Estado
 
 Este documento fixa o primeiro alvo do port e separa o que será implementado como plugin externo do que precisa de um adaptador ABI no engine do Ship of Harkinian.

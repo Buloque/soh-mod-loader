@@ -5,6 +5,7 @@ Esqueleto mínimo para um mod loader externo do Ship of Harkinian no Windows x64
 - `version.dll`: proxy que inicia um worker thread fora do `DllMain`, carrega a DLL real de `System32` e procura plugins em `./plugins/`;
 - `plugins/00_HelloWorld.dll`: plugin de teste com a API C estável `SohPluginInitialize`;
 - `plugins/01_VisibleNotification.dll`: overlay de notificação DX11 e input-probe observador;
+- `plugins/03_VanillaMouseKeyboard.dll`: esqueleto do port externo, atualmente limitado a fingerprint da build e descoberta de assinaturas em modo somente leitura;
 - `include/soh_plugin_api.h`: contrato inicial entre o loader e os plugins;
 - `scripts/autorun/example.lua`: placeholder para a futura integração Lua/sol2.
 

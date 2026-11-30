@@ -391,6 +391,15 @@ void UpdateDxPanelInteraction(float width, float height, float& left, float& top
     if (!g_dx_output_window || !IsWindow(g_dx_output_window)) return;
     POINT cursor{};
     if (!GetCursorPos(&cursor) || !ScreenToClient(g_dx_output_window, &cursor)) return;
+    RECT client_rect{};
+    if (!GetClientRect(g_dx_output_window, &client_rect)) return;
+    const float client_width = static_cast<float>(client_rect.right - client_rect.left);
+    const float client_height = static_cast<float>(client_rect.bottom - client_rect.top);
+    if (client_width <= 0.0f || client_height <= 0.0f) return;
+    // O backbuffer pode estar em pixels físicos enquanto o mouse está em
+    // pixels lógicos (DPI scaling). Converta antes de comparar com o painel.
+    cursor.x = static_cast<LONG>(static_cast<float>(cursor.x) * width / client_width);
+    cursor.y = static_cast<LONG>(static_cast<float>(cursor.y) * height / client_height);
     const bool mouse_down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
     const bool pressed = mouse_down && !g_dx_mouse_was_down;
     const bool inside = cursor.x >= left && cursor.x <= right && cursor.y >= top && cursor.y <= bottom;
@@ -466,9 +475,9 @@ void DrawDx11Panel(IDXGISwapChain* swap_chain) {
 
     // Present pode retornar ao código do jogo no mesmo contexto imediato. Não
     // deixar o pipeline do painel vazar para o próximo frame do SoH.
-    ID3D11RenderTargetView* old_rtv = nullptr;
+    ID3D11RenderTargetView* old_rtvs[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
     ID3D11DepthStencilView* old_dsv = nullptr;
-    g_dx_context->OMGetRenderTargets(1, &old_rtv, &old_dsv);
+    g_dx_context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, old_rtvs, &old_dsv);
     ID3D11InputLayout* old_layout = nullptr;
     ID3D11Buffer* old_vertex_buffer = nullptr;
     UINT old_stride = 0, old_offset = 0;
@@ -489,9 +498,9 @@ void DrawDx11Panel(IDXGISwapChain* swap_chain) {
     g_dx_context->OMGetDepthStencilState(&old_depth_stencil, &old_stencil_ref);
     ID3D11RasterizerState* old_rasterizer = nullptr;
     g_dx_context->RSGetState(&old_rasterizer);
-    D3D11_VIEWPORT old_viewport{};
-    UINT viewport_count = 1;
-    g_dx_context->RSGetViewports(&viewport_count, &old_viewport);
+    D3D11_VIEWPORT old_viewports[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
+    UINT viewport_count = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+    g_dx_context->RSGetViewports(&viewport_count, old_viewports);
 
     D3D11_MAPPED_SUBRESOURCE mapped{};
     HRESULT hr = g_dx_context->Map(g_dx_vertex_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
@@ -528,7 +537,7 @@ void DrawDx11Panel(IDXGISwapChain* swap_chain) {
         g_dx_resource_failure_logged = true;
     }
 
-    g_dx_context->OMSetRenderTargets(1, &old_rtv, old_dsv);
+    g_dx_context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, old_rtvs, old_dsv);
     g_dx_context->IASetInputLayout(old_layout);
     g_dx_context->IASetVertexBuffers(0, 1, &old_vertex_buffer, &old_stride, &old_offset);
     g_dx_context->IASetPrimitiveTopology(old_topology);
@@ -537,7 +546,7 @@ void DrawDx11Panel(IDXGISwapChain* swap_chain) {
     g_dx_context->OMSetBlendState(old_blend, old_blend_factor, old_sample_mask);
     g_dx_context->OMSetDepthStencilState(old_depth_stencil, old_stencil_ref);
     g_dx_context->RSSetState(old_rasterizer);
-    if (viewport_count) g_dx_context->RSSetViewports(1, &old_viewport);
+    if (viewport_count) g_dx_context->RSSetViewports(viewport_count, old_viewports);
     if (old_rasterizer) old_rasterizer->Release();
     if (old_depth_stencil) old_depth_stencil->Release();
     if (old_blend) old_blend->Release();
@@ -546,7 +555,7 @@ void DrawDx11Panel(IDXGISwapChain* swap_chain) {
     if (old_vertex_buffer) old_vertex_buffer->Release();
     if (old_layout) old_layout->Release();
     if (old_dsv) old_dsv->Release();
-    if (old_rtv) old_rtv->Release();
+    for (auto* old_rtv : old_rtvs) if (old_rtv) old_rtv->Release();
 }
 
 void DrawDxNotification(IDXGISwapChain* swap_chain) {

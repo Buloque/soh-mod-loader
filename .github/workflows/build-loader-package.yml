@@ -1,0 +1,46 @@
+name: Build Mod Loader Package
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'CMakeLists.txt'
+      - 'src/**'
+      - 'include/**'
+      - 'plugins/**'
+      - 'third_party/miniz/**'
+      - '.github/workflows/build-loader-package.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-package:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build Release package
+        run: cmake --build build --config Release --target package --parallel
+
+      - name: Add package documentation
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/package/mods | Out-Null
+          Copy-Item mod-package.example/README.md build/package/mods/README.md -Force
+
+      - name: Create installable ZIP
+        shell: pwsh
+        run: Compress-Archive -Path build/package/* -DestinationPath soh-mod-loader-windows-x64.zip -Force
+
+      - name: Upload installable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: soh-mod-loader-windows-x64
+          path: soh-mod-loader-windows-x64.zip
+          if-no-files-found: error

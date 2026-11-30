@@ -64,6 +64,10 @@ Os pacotes são processados em ordem alfabética, extraídos para `.soh-mod-load
 absolutos e componentes `..` antes da extração. O cache é recriado no início de cada execução. O formato detalhado está
 em [`mod-package.example/README.md`](mod-package.example/README.md).
 
+O workflow [`Build Mod Loader Package`](.github/workflows/build-loader-package.yml) gera um ZIP instalável chamado
+`soh-mod-loader-windows-x64.zip`. Ele pode ser executado manualmente pela aba **Actions** ou automaticamente após
+alterações no loader.
+
 ## Contrato de plugin
 
 Um plugin deve exportar:

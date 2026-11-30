@@ -43,6 +43,7 @@ target_compile_definitions(version_proxy PRIVATE
     _UNICODE
 )
 target_compile_options(version_proxy PRIVATE /W4 /EHsc /permissive-)
+target_link_libraries(version_proxy PRIVATE soh_plugin_api)
 
 add_library(miniz STATIC
     third_party/miniz/miniz.c

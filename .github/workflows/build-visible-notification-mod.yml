@@ -24,23 +24,7 @@ jobs:
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 
       - name: Build visible notification plugin
-        shell: pwsh
-        run: |
-          cmake --build build --config Release --target visible_notification_plugin --parallel 2>&1 | Tee-Object build-visible-notification.log
-          if ($LASTEXITCODE -ne 0) {
-            Get-Content build-visible-notification.log | ForEach-Object {
-              if ($_ -match 'error|fatal|FAILED|warning') { Write-Output "::error::$_" }
-            }
-            exit $LASTEXITCODE
-          }
-
-      - name: Upload build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: visible-notification-build-log
-          path: build-visible-notification.log
-          if-no-files-found: warn
+        run: cmake --build build --config Release --target visible_notification_plugin --parallel
 
       - name: Assemble mod ZIP
         shell: pwsh

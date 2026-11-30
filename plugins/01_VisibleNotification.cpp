@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <thread>
+#include <chrono>
 
 #include "soh_plugin_api.h"
 
@@ -19,9 +21,12 @@ namespace {
 using WglSwapBuffersFn = BOOL(WINAPI*)(HDC);
 
 std::atomic_bool g_enabled{ false };
+std::atomic_bool g_stop_watcher{ false };
 WglSwapBuffersFn g_original_swap_buffers = nullptr;
 GLuint g_font_base = 0;
 ULONGLONG g_show_until = 0;
+bool g_notification_started = false;
+std::thread g_module_watcher;
 thread_local bool g_inside_hook = false;
 
 BOOL WINAPI HookedWglSwapBuffers(HDC dc);
@@ -97,6 +102,15 @@ bool PatchAllLoadedModules(bool install) {
         patched = PatchModuleImports(modules[index], install) || patched;
     }
     return patched;
+}
+
+void WatchForLateLoadedModules() {
+    for (int attempt = 0; attempt < 100 && !g_stop_watcher; ++attempt) {
+        if (PatchAllLoadedModules(true)) {
+            g_enabled = true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
 }
 
 void EnsureFont(HDC dc) {
@@ -197,6 +211,10 @@ void DrawNotification(HDC dc) {
 BOOL WINAPI HookedWglSwapBuffers(HDC dc) {
     if (!g_inside_hook && g_enabled) {
         g_inside_hook = true;
+        if (!g_notification_started) {
+            g_notification_started = true;
+            g_show_until = GetTickCount64() + 10000;
+        }
         DrawNotification(dc);
         g_inside_hook = false;
     }
@@ -221,20 +239,21 @@ extern "C" __declspec(dllexport) bool SohPluginInitialize(const SohPluginContext
         return false;
     }
 
-    if (!PatchAllLoadedModules(true)) {
-        context->log(L"OpenGL overlay disabled: no wglSwapBuffers import could be hooked.");
-        g_original_swap_buffers = nullptr;
-        return false;
-    }
-    g_show_until = GetTickCount64() + 10000;
-    g_enabled = true;
-    context->log(L"01_VisibleNotification.dll installed an in-process OpenGL overlay hook.");
+    g_stop_watcher = false;
+    g_enabled = PatchAllLoadedModules(true);
+    g_module_watcher = std::thread(WatchForLateLoadedModules);
+    context->log(L"01_VisibleNotification.dll installed the OpenGL overlay hook watcher.");
     return true;
 }
 
 extern "C" __declspec(dllexport) void SohPluginShutdown() {
     g_enabled = false;
+    g_stop_watcher = true;
+    if (g_module_watcher.joinable()) {
+        g_module_watcher.join();
+    }
     PatchAllLoadedModules(false);
     g_font_base = 0;
+    g_notification_started = false;
     g_original_swap_buffers = nullptr;
 }

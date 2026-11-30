@@ -62,6 +62,7 @@ IDWriteFactory* g_dwrite_factory = nullptr;
 ID2D1RenderTarget* g_d2d_target = nullptr;
 ID2D1SolidColorBrush* g_d2d_brush = nullptr;
 IDWriteTextFormat* g_dwrite_format = nullptr;
+bool g_dx_resource_failure_logged = false;
 
 BOOL WINAPI HookedWglSwapBuffers(HDC dc);
 HRESULT STDMETHODCALLTYPE HookedPresent(IDXGISwapChain* swap_chain, UINT sync_interval, UINT flags);
@@ -204,6 +205,7 @@ void ReleaseDxResources() {
     if (g_dwrite_factory) { g_dwrite_factory->Release(); g_dwrite_factory = nullptr; }
     if (g_d2d_factory) { g_d2d_factory->Release(); g_d2d_factory = nullptr; }
     if (g_dx_real_swap_chain) { g_dx_real_swap_chain->Release(); g_dx_real_swap_chain = nullptr; }
+    g_dx_resource_failure_logged = false;
 }
 
 bool EnsureDxResources(IDXGISwapChain* swap_chain) {
@@ -213,23 +215,52 @@ bool EnsureDxResources(IDXGISwapChain* swap_chain) {
         g_dx_real_swap_chain->AddRef();
     }
     if (g_d2d_target) return true;
-    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &g_d2d_factory)) ||
-        FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&g_dwrite_factory))) ||
-        FAILED(g_dwrite_factory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                                                   DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 24.0f,
-                                                   L"pt-BR", &g_dwrite_format))) {
+    HRESULT hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &g_d2d_factory);
+    if (FAILED(hr)) {
+        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: D2D1CreateFactory", hr); g_dx_resource_failure_logged = true; }
+        ReleaseDxResources();
+        return false;
+    }
+    hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&g_dwrite_factory));
+    if (FAILED(hr)) {
+        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: DWriteCreateFactory", hr); g_dx_resource_failure_logged = true; }
+        ReleaseDxResources();
+        return false;
+    }
+    hr = g_dwrite_factory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                             DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 24.0f,
+                                             L"pt-BR", &g_dwrite_format);
+    if (FAILED(hr)) {
+        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: CreateTextFormat", hr); g_dx_resource_failure_logged = true; }
         ReleaseDxResources();
         return false;
     }
     IDXGISurface* surface = nullptr;
-    HRESULT hr = swap_chain->GetBuffer(0, __uuidof(IDXGISurface), reinterpret_cast<void**>(&surface));
+    DXGI_SWAP_CHAIN_DESC desc{};
+    hr = swap_chain->GetDesc(&desc);
+    if (FAILED(hr)) {
+        if (!g_dx_resource_failure_logged) { LogHRESULT(L"DX11: IDXGISwapChain::GetDesc", hr); g_dx_resource_failure_logged = true; }
+        ReleaseDxResources();
+        return false;
+    }
+    Log(L"DX11: swap chain format=" + std::to_wstring(static_cast<unsigned long>(desc.BufferDesc.Format)));
+    hr = swap_chain->GetBuffer(0, __uuidof(IDXGISurface), reinterpret_cast<void**>(&surface));
+    if (FAILED(hr) && !g_dx_resource_failure_logged) LogHRESULT(L"DX11: IDXGISwapChain::GetBuffer IDXGISurface", hr);
     if (SUCCEEDED(hr)) {
         D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
-            D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+            D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(desc.BufferDesc.Format, D2D1_ALPHA_MODE_IGNORE));
         hr = g_d2d_factory->CreateDxgiSurfaceRenderTarget(surface, &props, &g_d2d_target);
+        if (FAILED(hr) && !g_dx_resource_failure_logged) LogHRESULT(L"DX11: CreateDxgiSurfaceRenderTarget", hr);
         surface->Release();
     }
-    if (FAILED(hr) || FAILED(g_d2d_target->CreateSolidColorBrush(D2D1::ColorF(0.08f, 0.11f, 0.17f, 0.92f), &g_d2d_brush))) {
+    if (FAILED(hr) || !g_d2d_target) {
+        g_dx_resource_failure_logged = true;
+        ReleaseDxResources();
+        return false;
+    }
+    hr = g_d2d_target->CreateSolidColorBrush(D2D1::ColorF(0.08f, 0.11f, 0.17f, 0.92f), &g_d2d_brush);
+    if (FAILED(hr)) {
+        if (!g_dx_resource_failure_logged) LogHRESULT(L"DX11: CreateSolidColorBrush", hr);
         ReleaseDxResources();
         return false;
     }
@@ -250,7 +281,10 @@ void DrawDxNotification(IDXGISwapChain* swap_chain) {
     g_d2d_target->DrawText(L"Mod externo carregado com sucesso", 32, g_dwrite_format,
                            D2D1::RectF(panel.left + 30.0f, panel.top + 22.0f, panel.right - 20.0f, panel.bottom), g_d2d_brush);
     const HRESULT hr = g_d2d_target->EndDraw();
-    if (hr == D2DERR_RECREATE_TARGET) ReleaseDxResources();
+    if (FAILED(hr)) {
+        LogHRESULT(L"DX11: D2D EndDraw", hr);
+        if (hr == D2DERR_RECREATE_TARGET) ReleaseDxResources();
+    }
 }
 
 HRESULT STDMETHODCALLTYPE HookedPresent(IDXGISwapChain* swap_chain, UINT sync_interval, UINT flags) {

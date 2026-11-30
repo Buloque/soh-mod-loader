@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "package_loader.h"
 #include "soh_plugin_api.h"
 
 namespace {
@@ -75,6 +76,12 @@ void LoadPlugins() {
         }
     }
     std::sort(candidates.begin(), candidates.end());
+
+    const auto packaged_plugins = soh_loader::DiscoverPackagedPlugins(
+        game_directory,
+        soh_loader::PackageLog{&Log}
+    );
+    candidates.insert(candidates.end(), packaged_plugins.begin(), packaged_plugins.end());
 
     const std::wstring game_directory_string = game_directory.wstring();
     const std::wstring plugin_directory_string = plugin_directory.wstring();

@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.21)
 project(SoHModLoader
     VERSION 0.1.0
     DESCRIPTION "Minimal external plugin loader skeleton for Ship of Harkinian"
-    LANGUAGES CXX
+    LANGUAGES C CXX
 )
 
 if(NOT WIN32)
@@ -25,6 +25,7 @@ target_include_directories(soh_plugin_api INTERFACE
 
 add_library(version_proxy SHARED
     src/version_proxy.cpp
+    src/package_loader.cpp
 )
 set_target_properties(version_proxy PROPERTIES
     OUTPUT_NAME "version"
@@ -42,6 +43,16 @@ target_compile_definitions(version_proxy PRIVATE
     _UNICODE
 )
 target_compile_options(version_proxy PRIVATE /W4 /EHsc /permissive-)
+
+add_library(miniz STATIC
+    third_party/miniz/miniz.c
+)
+target_include_directories(miniz PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz"
+)
+target_compile_definitions(miniz PRIVATE MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
+target_compile_options(miniz PRIVATE /W4)
+target_link_libraries(version_proxy PRIVATE miniz)
 
 add_library(hello_plugin SHARED
     plugins/00_HelloWorld.cpp

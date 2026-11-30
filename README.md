@@ -47,6 +47,23 @@ O loader não intercepta ainda nenhuma função do SoH. A resolução de símbol
 
 O funcionamento completo, o fluxo de inicialização, o chainloader, a integração planejada com Lua/sol2, a exposição segura de player/câmera, os riscos e o roteiro de implementação estão descritos em [`docs/RELATORIO_ARQUITETURA.md`](docs/RELATORIO_ARQUITETURA.md).
 
+## Pacotes ZIP de mods
+
+Além de `plugins/*.dll`, o loader aceita pacotes em `mods/*.zip`. O ZIP deve conter uma pasta `plugins/` e pode conter
+`scripts/`, assets e um `mod.json` opcional:
+
+```text
+mods/meu-mod.zip
+├── plugins/
+│   └── 01_MeuMod.dll
+└── scripts/
+    └── autorun/meu-script.lua
+```
+
+Os pacotes são processados em ordem alfabética, extraídos para `.soh-mod-loader/packages/` e validados contra caminhos
+absolutos e componentes `..` antes da extração. O cache é recriado no início de cada execução. O formato detalhado está
+em [`mod-package.example/README.md`](mod-package.example/README.md).
+
 ## Contrato de plugin
 
 Um plugin deve exportar:

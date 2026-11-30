@@ -1,6 +1,7 @@
 #include <windows.h>
 
 #include "soh_plugin_api.h"
+#include "soh_external_mod_api.h"
 
 namespace {
 const SohPluginContext* g_context = nullptr;
@@ -14,12 +15,26 @@ extern "C" __declspec(dllexport) bool SohPluginInitialize(const SohPluginContext
     g_context = context;
     g_context->log(L"01_VisibleNotification.dll initialized successfully.");
 
-    MessageBoxW(
-        nullptr,
-        L"O mod Lua ZIP Test foi carregado com sucesso pelo SoH Mod Loader.",
-        L"SoH Mod Loader — mod carregado",
-        MB_OK | MB_ICONINFORMATION | MB_TOPMOST
-    );
+    const HMODULE gameModule = GetModuleHandleW(nullptr);
+    const auto getApi = reinterpret_cast<SohExternalModApiGetFn>(
+        gameModule ? GetProcAddress(gameModule, "SohExternalModApi_Get") : nullptr);
+    SohExternalModApi api{};
+    if (!getApi || !getApi(SOH_EXTERNAL_MOD_API_VERSION, sizeof(api), &api) ||
+        !api.is_ready || !api.emit_notification || !api.is_ready()) {
+        g_context->log(L"SoH external UI API is unavailable; notification mod is inactive.");
+        return false;
+    }
+
+    constexpr char message[] = "Mod externo carregado com sucesso na interface do SoH";
+    const SohExternalNotificationRequest request{
+        message,
+        8.0f,
+        1,
+    };
+    if (!api.emit_notification(&request)) {
+        g_context->log(L"SoH external UI API rejected the notification.");
+        return false;
+    }
 
     return true;
 }

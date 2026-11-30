@@ -1,0 +1,157 @@
+diff --git a/soh/soh/Enhancements/game-interactor/GameInteractor_Hooks.cpp b/soh/soh/Enhancements/game-interactor/GameInteractor_Hooks.cpp
+index 632a9fa6..fac8fca4 100644
+--- a/soh/soh/Enhancements/game-interactor/GameInteractor_Hooks.cpp
++++ b/soh/soh/Enhancements/game-interactor/GameInteractor_Hooks.cpp
+@@ -1,4 +1,5 @@
+ #include "GameInteractor_Hooks.h"
++#include "soh/ExternalMods/SohExternalModApi.h"
+ 
+ // MARK: - Gameplay
+ 
+@@ -26,6 +27,7 @@ void GameInteractor_ExecuteOnGameStateMainStart() {
+ }
+ 
+ void GameInteractor_ExecuteOnGameFrameUpdate() {
++    SohExternalModApi_ProcessFrame();
+     GameInteractor::Instance->ExecuteHooks<GameInteractor::OnGameFrameUpdate>();
+ }
+ 
+@@ -429,4 +431,4 @@ bool GameInteractor_ShouldActorDelayInit(void* actor)
+     bool result = false;
+     GameInteractor::Instance->ExecuteHooks<GameInteractor::ShouldActorDelayInit>(actor, &result);
+     return result;
+-}
+\ No newline at end of file
++}
+diff --git a/soh/soh/ExternalMods/SohExternalModApi.cpp b/soh/soh/ExternalMods/SohExternalModApi.cpp
+new file mode 100644
+index 00000000..f6345871
+--- /dev/null
++++ b/soh/soh/ExternalMods/SohExternalModApi.cpp
+@@ -0,0 +1,80 @@
++#include "SohExternalModApi.h"
++
++#include <algorithm>
++#include <deque>
++#include <mutex>
++#include <string>
++
++#include "soh/Notification/Notification.h"
++
++namespace {
++
++constexpr char kBuildId[] =
++    "ocarina-coop-7b912675f2e0627fb5c9a7e4a5ae937e574160f1-external-ui-v1";
++constexpr size_t kMaxMessageLength = 512;
++
++struct PendingNotification {
++    std::string message;
++    float durationSeconds;
++    bool mute;
++};
++
++std::mutex gNotificationMutex;
++std::deque<PendingNotification> gPendingNotifications;
++
++int IsReady() {
++    return 1;
++}
++
++int EmitNotification(const SohExternalNotificationRequest* request) {
++    if (request == nullptr || request->message == nullptr || request->message[0] == '\0') {
++        return 0;
++    }
++
++    const size_t length = std::char_traits<char>::length(request->message);
++    if (length > kMaxMessageLength) {
++        return 0;
++    }
++
++    const float duration = std::clamp(request->duration_seconds, 1.0f, 60.0f);
++    {
++        std::lock_guard lock(gNotificationMutex);
++        gPendingNotifications.push_back({ request->message, duration, request->mute != 0 });
++    }
++    return 1;
++}
++
++} // namespace
++
++extern "C" SOH_EXTERNAL_MOD_API_EXPORT int SohExternalModApi_Get(
++    uint32_t requestedVersion,
++    uint32_t requestedSize,
++    SohExternalModApi* outApi) {
++    if (outApi == nullptr || requestedVersion != SOH_EXTERNAL_MOD_API_VERSION ||
++        requestedSize < sizeof(SohExternalModApi)) {
++        return 0;
++    }
++
++    outApi->api_version = SOH_EXTERNAL_MOD_API_VERSION;
++    outApi->struct_size = sizeof(SohExternalModApi);
++    outApi->build_id = kBuildId;
++    outApi->is_ready = &IsReady;
++    outApi->emit_notification = &EmitNotification;
++    return 1;
++}
++
++void SohExternalModApi_ProcessFrame() {
++    std::deque<PendingNotification> pending;
++    {
++        std::lock_guard lock(gNotificationMutex);
++        pending.swap(gPendingNotifications);
++    }
++
++    for (const auto& notification : pending) {
++        Notification::Emit({
++            .message = notification.message,
++            .remainingTime = notification.durationSeconds,
++            .mute = notification.mute,
++        });
++    }
++}
+diff --git a/soh/soh/ExternalMods/SohExternalModApi.h b/soh/soh/ExternalMods/SohExternalModApi.h
+new file mode 100644
+index 00000000..0e5d9825
+--- /dev/null
++++ b/soh/soh/ExternalMods/SohExternalModApi.h
+@@ -0,0 +1,40 @@
++#pragma once
++
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#define SOH_EXTERNAL_MOD_API_VERSION 1u
++
++#if defined(_WIN32) && defined(_MSC_VER)
++#define SOH_EXTERNAL_MOD_API_EXPORT __declspec(dllexport)
++#else
++#define SOH_EXTERNAL_MOD_API_EXPORT __attribute__((visibility("default")))
++#endif
++
++struct SohExternalNotificationRequest {
++    const char* message;
++    float duration_seconds;
++    uint8_t mute;
++};
++
++typedef int (*SohExternalIsReadyFn)(void);
++typedef int (*SohExternalEmitNotificationFn)(const struct SohExternalNotificationRequest* request);
++
++struct SohExternalModApi {
++    uint32_t api_version;
++    uint32_t struct_size;
++    const char* build_id;
++    SohExternalIsReadyFn is_ready;
++    SohExternalEmitNotificationFn emit_notification;
++};
++
++#ifdef __cplusplus
++}
++#endif
++
++#ifdef __cplusplus
++void SohExternalModApi_ProcessFrame();
++#endif

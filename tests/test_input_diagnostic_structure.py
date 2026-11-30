@@ -40,13 +40,16 @@ class InputDiagnosticStructureTests(unittest.TestCase):
         for symbol in (
             "IDXGISwapChain", "GetDesc", "OutputWindow", "D3D11CreateDeviceAndSwapChain",
             "GetDpiForWindow", "GetDpiForSystem", "dpi_probe", "wm_dpichanged",
-            "GetRawInputData", "session_summary", "RecordFocus",
+            "GetRawInputData", "RAWINPUT", "raw_input_mouse", "raw_input_keyboard",
+            "window_candidate_rejected", "window_detached", "stuck_key_candidate",
+            "session_summary", "RecordFocus",
         ):
             with self.subTest(symbol=symbol):
                 self.assertIn(symbol, SOURCE)
 
     def test_original_paths_are_restored(self):
-        self.assertIn("SetWindowLongPtrW(g_window, GWLP_WNDPROC", SOURCE)
+        self.assertIn("SetWindowLongPtrW(old_window, GWLP_WNDPROC", SOURCE)
+        self.assertIn("DetachWindow(\"shutdown\");", SOURCE)
         self.assertIn("UninstallPresentHook();", SOURCE)
         self.assertIn("VirtualFree(g_trampoline", SOURCE)
         self.assertIn("std::memcpy(g_present_target, g_saved_present_bytes.data()", SOURCE)
@@ -70,7 +73,7 @@ class InputDiagnosticStructureTests(unittest.TestCase):
             self.assertIn(f"    {library}", CMAKE)
 
     def test_documentation_mentions_log_and_scope(self):
-        for text in ("input-diagnostic.jsonl", "WM_KEYDOWN", "WM_DPICHANGED", "não injeta", "shutdown"):
+        for text in ("input-diagnostic.jsonl", "WM_KEYDOWN", "WM_DPICHANGED", "raw_input_mouse", "window_candidate_rejected", "stuck_key_candidate", "não injeta", "shutdown"):
             with self.subTest(text=text):
                 self.assertIn(text, DOC)
 

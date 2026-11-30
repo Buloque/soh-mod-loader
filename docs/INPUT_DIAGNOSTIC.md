@@ -11,10 +11,12 @@ Plugin experimental de diagnóstico para o loader externo do Ship of Harkinian. 
 - `WM_SETFOCUS`, `WM_KILLFOCUS`, `WM_CAPTURECHANGED` e `WM_CANCELMODE`.
 - `WM_DPICHANGED`: DPI X/Y e retângulo sugerido pelo Windows.
 - `WM_SIZE`, `WM_WINDOWPOSCHANGED`, `WM_DISPLAYCHANGE`, `WM_ENTERSIZEMOVE` e `WM_EXITSIZEMOVE`, para correlacionar resize, fullscreen e troca de monitor.
-- `WM_INPUT`: tamanho do pacote raw input, sem interpretar ou injetar o conteúdo.
+- `WM_INPUT`: tamanho do pacote e conteúdo decodificado em `raw_input_mouse`, `raw_input_keyboard`, `raw_input_hid` ou `raw_input_other`, sem injetar o conteúdo.
 - Estado periódico de foreground/foco, tamanho cliente/janela, DPI da janela, DPI do sistema e percentual de scaling.
 - `session_summary` no encerramento, com contadores de teclado, caracteres, movimento/cliques, roda e raw input.
-- Descoberta da janela e instalação/remoção dos hooks.
+- Descoberta da janela, troca de `HWND` e instalação/remoção segura dos hooks.
+- `window_candidate_rejected` para janelas minimizadas ou com área cliente `0×0`.
+- `stuck_key_candidate` quando uma tecla estava marcada como pressionada no momento de perda de foco, `WM_ACTIVATEAPP(FALSE)` ou shutdown.
 
 ## Saída
 
@@ -41,6 +43,9 @@ Cada linha é um objeto JSON com `seq`, timestamp UTC, `event` e campos específ
 2. Para teclado, compare VK/scan code e `WM_CHAR` com as teclas enviadas.
 3. Para perda de foco, procure a sequência `focus:false` e confirme que não há `mousebutton down` sem o `up` correspondente depois do retorno.
 4. Para DPI/resize/fullscreen, compare `dpi_probe`, `wm_dpichanged`, `wm_size` e `wm_displaychange` antes/depois da mudança e os tamanhos de cliente.
-5. Para não interferência, confirme que a quantidade e a ordem dos eventos são observacionais; o plugin não deve criar eventos adicionais.
+5. Para raw input, confira `raw_input_mouse` e `raw_input_keyboard`, observando delta, flags, botões, scan code, VK e mensagem.
+6. Para troca de janela, procure `window_detached`, `window_attached` e `window_candidate_rejected`. O port deve usar somente uma janela válida, com área cliente maior que zero.
+7. Para foco, procure `stuck_key_candidate` depois de `focus:false`, `wm_activateapp_false` e `session_summary`.
+8. Para não interferência, confirme que a quantidade e a ordem dos eventos são observacionais; o plugin não deve criar eventos adicionais.
 
 O plugin é diagnóstico da camada Win32/DXGI. Ele não comprova que o port completo do vanilla-mouse-keyboard está integrado ao pipeline interno de input do SoH.

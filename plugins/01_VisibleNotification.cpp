@@ -56,19 +56,19 @@ bool PatchModuleImports(HMODULE module, bool install) {
 
         auto* thunk = reinterpret_cast<IMAGE_THUNK_DATA*>(base + imports->FirstThunk);
         for (; thunk->u1.Function != 0; ++thunk) {
-            auto* slot = reinterpret_cast<WglSwapBuffersFn*>(&thunk->u1.Function);
+            auto* slot = reinterpret_cast<std::uintptr_t*>(&thunk->u1.Function);
             const auto current = *slot;
-            const auto replacement = install
-                ? reinterpret_cast<WglSwapBuffersFn>(&HookedWglSwapBuffers)
-                : g_original_swap_buffers;
-            if (install && current == g_original_swap_buffers) {
+            const auto original = reinterpret_cast<std::uintptr_t>(g_original_swap_buffers);
+            const auto hook = reinterpret_cast<std::uintptr_t>(&HookedWglSwapBuffers);
+            const auto replacement = install ? hook : original;
+            if (install && current == original) {
                 DWORD old_protection = 0;
                 if (VirtualProtect(slot, sizeof(*slot), PAGE_READWRITE, &old_protection)) {
                     *slot = replacement;
                     VirtualProtect(slot, sizeof(*slot), old_protection, &old_protection);
                     patched = true;
                 }
-            } else if (!install && current == reinterpret_cast<WglSwapBuffersFn>(&HookedWglSwapBuffers)) {
+            } else if (!install && current == hook) {
                 DWORD old_protection = 0;
                 if (VirtualProtect(slot, sizeof(*slot), PAGE_READWRITE, &old_protection)) {
                     *slot = replacement;

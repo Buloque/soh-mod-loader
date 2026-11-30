@@ -44,10 +44,10 @@ A mensagem `Mod externo carregado com sucesso` deve permanecer dentro do frame d
 Depois de executar o jogo, abra:
 
 ```text
-%TEMP%\soh-visible-notification.log
+Pasta_do_SoH\logs\visible-notification\soh-visible-notification.log
 ```
 
-Envie esse arquivo completo para verificar se o plugin foi carregado, se a swap chain DX11 foi criada e se algum `Present` ou `wglSwapBuffers` foi interceptado. O arquivo é atualizado durante a execução e pode ser copiado depois de fechar o jogo.
+Envie esse arquivo completo para verificar se o plugin foi carregado, se a swap chain DX11 foi criada e se algum `Present` ou `wglSwapBuffers` foi interceptado. O arquivo é atualizado durante a execução e pode ser copiado depois de fechar o jogo. Se o loader não fornecer o diretório do jogo, o fallback continua sendo `%TEMP%\soh-visible-notification.log`.
 
 ## Compatibilidade e segurança
 

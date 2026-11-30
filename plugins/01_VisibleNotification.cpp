@@ -45,6 +45,7 @@ std::thread g_module_watcher;
 thread_local bool g_inside_hook = false;
 std::mutex g_log_mutex;
 std::wofstream g_log_file;
+std::wstring g_log_path;
 std::atomic_uint64_t g_dx_present_count{0};
 std::atomic_uint64_t g_gl_present_count{0};
 
@@ -68,10 +69,14 @@ HRESULT STDMETHODCALLTYPE HookedPresent(IDXGISwapChain* swap_chain, UINT sync_in
 void Log(const std::wstring& message) {
     std::lock_guard lock(g_log_mutex);
     if (!g_log_file.is_open()) {
-        wchar_t temp_path[MAX_PATH]{};
-        const DWORD length = GetTempPathW(static_cast<DWORD>(std::size(temp_path)), temp_path);
-        if (length > 0 && length < std::size(temp_path)) {
-            g_log_file.open(std::wstring(temp_path) + L"soh-visible-notification.log", std::ios::out | std::ios::app);
+        if (!g_log_path.empty()) {
+            g_log_file.open(g_log_path, std::ios::out | std::ios::app);
+        } else {
+            wchar_t temp_path[MAX_PATH]{};
+            const DWORD length = GetTempPathW(static_cast<DWORD>(std::size(temp_path)), temp_path);
+            if (length > 0 && length < std::size(temp_path)) {
+                g_log_file.open(std::wstring(temp_path) + L"soh-visible-notification.log", std::ios::out | std::ios::app);
+            }
         }
     }
     SYSTEMTIME now{};
@@ -84,6 +89,16 @@ void Log(const std::wstring& message) {
         g_log_file.flush();
     }
     OutputDebugStringW((std::wstring(prefix) + message + L"\n").c_str());
+}
+
+void ConfigureLogPath(const SohPluginContext* context) {
+    if (!context || !context->game_directory || !*context->game_directory) return;
+    const std::wstring game_directory = context->game_directory;
+    const std::wstring logs_directory = game_directory + L"\\logs";
+    const std::wstring plugin_logs_directory = logs_directory + L"\\visible-notification";
+    CreateDirectoryW(logs_directory.c_str(), nullptr);
+    CreateDirectoryW(plugin_logs_directory.c_str(), nullptr);
+    g_log_path = plugin_logs_directory + L"\\soh-visible-notification.log";
 }
 
 void LogHRESULT(const wchar_t* label, HRESULT hr) {
@@ -351,6 +366,7 @@ BOOL WINAPI HookedWglSwapBuffers(HDC dc) {
 
 extern "C" __declspec(dllexport) bool SohPluginInitialize(const SohPluginContext* context) {
     if (!context || context->api_version != SOH_PLUGIN_API_VERSION || !context->log) return false;
+    ConfigureLogPath(context);
     Log(L"Inicializando plugin de diagnóstico OpenGL/DX11.");
     HMODULE opengl = GetModuleHandleW(L"opengl32.dll");
     if (!opengl) opengl = LoadLibraryW(L"opengl32.dll");

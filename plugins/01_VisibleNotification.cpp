@@ -11,6 +11,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -81,10 +82,17 @@ HWND g_dx_output_window = nullptr;
 float g_dx_panel_width = 360.0f;
 float g_dx_panel_height = 82.0f;
 bool g_dx_panel_resizing = false;
+bool g_dx_panel_dragging = false;
+bool g_dx_panel_drag_moved = false;
 bool g_dx_mouse_was_down = false;
 POINT g_dx_resize_start{};
+POINT g_dx_drag_start{};
 float g_dx_resize_start_width = 360.0f;
 float g_dx_resize_start_height = 82.0f;
+float g_dx_drag_start_left = -1.0f;
+float g_dx_drag_start_top = 28.0f;
+float g_dx_panel_left = -1.0f;
+float g_dx_panel_top = 28.0f;
 
 struct DxPanelVertex {
     float x;
@@ -379,7 +387,7 @@ bool EnsureDxResources(IDXGISwapChain* swap_chain) {
     return g_dx_rtv && g_dx_context && (g_dx_use_native_fallback || g_d2d_target);
 }
 
-void UpdateDxPanelInteraction(float width, float height, float left, float top, float right, float bottom) {
+void UpdateDxPanelInteraction(float width, float height, float& left, float& top, float& right, float& bottom) {
     if (!g_dx_output_window || !IsWindow(g_dx_output_window)) return;
     POINT cursor{};
     if (!GetCursorPos(&cursor) || !ScreenToClient(g_dx_output_window, &cursor)) return;
@@ -390,16 +398,16 @@ void UpdateDxPanelInteraction(float width, float height, float left, float top, 
                                 cursor.y >= bottom - 18.0f && cursor.y <= bottom + 24.0f;
     if (pressed && on_resize_grip) {
         g_dx_panel_resizing = true;
+        g_dx_panel_dragging = false;
         g_dx_resize_start = cursor;
         g_dx_resize_start_width = g_dx_panel_width;
         g_dx_resize_start_height = g_dx_panel_height;
     } else if (pressed && inside) {
-        // Clique no painel alterna entre o modo compacto e o modo expandido.
-        if (!g_dx_panel_resizing) {
-            const bool compact = g_dx_panel_width <= 380.0f && g_dx_panel_height <= 90.0f;
-            g_dx_panel_width = compact ? 590.0f : 360.0f;
-            g_dx_panel_height = compact ? 140.0f : 82.0f;
-        }
+        g_dx_panel_dragging = true;
+        g_dx_panel_drag_moved = false;
+        g_dx_drag_start = cursor;
+        g_dx_drag_start_left = left;
+        g_dx_drag_start_top = top;
     }
     if (g_dx_panel_resizing) {
         if (mouse_down) {
@@ -412,7 +420,35 @@ void UpdateDxPanelInteraction(float width, float height, float left, float top, 
         } else {
             g_dx_panel_resizing = false;
         }
+    } else if (g_dx_panel_dragging) {
+        if (mouse_down) {
+            const float dx = static_cast<float>(cursor.x - g_dx_drag_start.x);
+            const float dy = static_cast<float>(cursor.y - g_dx_drag_start.y);
+            if ((std::abs)(dx) > 4.0f || (std::abs)(dy) > 4.0f) g_dx_panel_drag_moved = true;
+            if (g_dx_panel_drag_moved) {
+                g_dx_panel_left = (std::max)(0.0f, (std::min)(width - g_dx_panel_width,
+                    g_dx_drag_start_left + dx));
+                g_dx_panel_top = (std::max)(0.0f, (std::min)(height - g_dx_panel_height,
+                    g_dx_drag_start_top + dy));
+            }
+        } else {
+            if (!g_dx_panel_drag_moved) {
+                // Clique no painel alterna entre o modo compacto e o expandido.
+                const bool compact = g_dx_panel_width <= 380.0f && g_dx_panel_height <= 90.0f;
+                g_dx_panel_width = compact ? 590.0f : 360.0f;
+                g_dx_panel_height = compact ? 140.0f : 82.0f;
+            }
+            g_dx_panel_dragging = false;
+        }
     }
+    left = (std::max)(0.0f, (std::min)(width - g_dx_panel_width,
+        g_dx_panel_left >= 0.0f ? g_dx_panel_left : left));
+    top = (std::max)(0.0f, (std::min)(height - g_dx_panel_height,
+        g_dx_panel_top));
+    right = left + g_dx_panel_width;
+    bottom = top + g_dx_panel_height;
+    g_dx_panel_left = left;
+    g_dx_panel_top = top;
     g_dx_mouse_was_down = mouse_down;
 }
 

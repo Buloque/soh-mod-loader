@@ -13,7 +13,7 @@ Este pacote instala hooks dentro do processo do SoH e desenha uma notificação 
 
 No caminho DirectX 11, o plugin cria um swap chain dummy oculto apenas para localizar `Present` e instala um trampoline x64 no endereço da implementação. Em formatos compatíveis, o painel usa Direct2D/DirectWrite sobre o backbuffer DXGI real. Para `DXGI_FORMAT_R8G8B8A8_UNORM` (28), usa um fallback nativo D3D11 com `ID3D11RenderTargetView`, shaders mínimos compilados por `D3DCompile` e um vertex buffer dinâmico.
 
-Essa versão não cria uma janela Win32 separada e não exige recompilar o SoH. Esta build de diagnóstico mantém o painel visível continuamente para confirmar se o hook está entrando nos frames. No DirectX 11, o painel azul pode ser clicado: clique dentro dele para alternar entre o tamanho compacto e o expandido; arraste a alça clara no canto inferior esquerdo para redimensioná-lo dentro dos limites da janela. Os recursos ligados ao backbuffer são liberados após cada `Present`, permitindo redimensionar a janela sem crash. O caminho OpenGL permanece experimental e não faz parte deste teste.
+Essa versão não cria uma janela Win32 separada e não exige recompilar o SoH. Esta build de diagnóstico mantém o painel visível continuamente para confirmar se o hook está entrando nos frames. No DirectX 11, o painel azul pode ser clicado e arrastado: clique sem mover para alternar entre o tamanho compacto e o expandido; arraste o corpo para reposicioná-lo; arraste a alça clara no canto inferior esquerdo para redimensioná-lo dentro dos limites da janela. Os recursos ligados ao backbuffer são liberados após cada `Present`, permitindo redimensionar a janela sem crash. O caminho OpenGL permanece experimental e não faz parte deste teste.
 
 ## Conteúdo
 
@@ -37,7 +37,7 @@ Pasta_do_SoH/
 
 4. Execute o jogo usando o backend DirectX 11. O teste atual é somente para DX11; o caminho OpenGL permanece experimental.
 
-O painel azul deve permanecer dentro do frame do jogo, no canto superior direito, enquanto o hook estiver ativo. Clique no painel para alternar seu tamanho. Para redimensionar manualmente, arraste a alça clara no canto inferior esquerdo.
+O painel azul deve permanecer dentro do frame do jogo, no canto superior direito, enquanto o hook estiver ativo. Clique sem mover para alternar seu tamanho. Arraste o corpo para movê-lo e a alça clara no canto inferior esquerdo para redimensioná-lo.
 
 ## Log de diagnóstico
 

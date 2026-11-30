@@ -29,6 +29,8 @@ class InputDiagnosticStructureTests(unittest.TestCase):
             "WM_MBUTTONDOWN", "WM_MBUTTONUP", "WM_MOUSEWHEEL",
             "WM_MOUSEHWHEEL", "WM_SETFOCUS", "WM_KILLFOCUS",
             "WM_CAPTURECHANGED", "WM_CANCELMODE", "WM_DPICHANGED",
+            "WM_SIZE", "WM_WINDOWPOSCHANGED", "WM_DISPLAYCHANGE",
+            "WM_ENTERSIZEMOVE", "WM_EXITSIZEMOVE", "WM_INPUT",
         )
         for symbol in required:
             with self.subTest(symbol=symbol):
@@ -38,6 +40,7 @@ class InputDiagnosticStructureTests(unittest.TestCase):
         for symbol in (
             "IDXGISwapChain", "GetDesc", "OutputWindow", "D3D11CreateDeviceAndSwapChain",
             "GetDpiForWindow", "GetDpiForSystem", "dpi_probe", "wm_dpichanged",
+            "GetRawInputData", "session_summary", "RecordFocus",
         ):
             with self.subTest(symbol=symbol):
                 self.assertIn(symbol, SOURCE)
@@ -56,6 +59,7 @@ class InputDiagnosticStructureTests(unittest.TestCase):
                 self.assertNotIn(symbol, SOURCE)
         self.assertIn('S("scope", "diagnostic_only")', SOURCE)
         self.assertIn('S("behavior", "no_game_input_mutation")', SOURCE)
+        self.assertIn("g_present_wait_logged", SOURCE)
 
     def test_cmake_target_and_dependencies(self):
         self.assertIn("add_library(input_diagnostic_plugin SHARED", CMAKE)

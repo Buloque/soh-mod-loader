@@ -10,7 +10,10 @@ Plugin experimental de diagnóstico para o loader externo do Ship of Harkinian. 
 - `WM_LBUTTON*`, `WM_RBUTTON*`, `WM_MBUTTON*`, `WM_MOUSEWHEEL` e `WM_MOUSEHWHEEL`.
 - `WM_SETFOCUS`, `WM_KILLFOCUS`, `WM_CAPTURECHANGED` e `WM_CANCELMODE`.
 - `WM_DPICHANGED`: DPI X/Y e retângulo sugerido pelo Windows.
+- `WM_SIZE`, `WM_WINDOWPOSCHANGED`, `WM_DISPLAYCHANGE`, `WM_ENTERSIZEMOVE` e `WM_EXITSIZEMOVE`, para correlacionar resize, fullscreen e troca de monitor.
+- `WM_INPUT`: tamanho do pacote raw input, sem interpretar ou injetar o conteúdo.
 - Estado periódico de foreground/foco, tamanho cliente/janela, DPI da janela, DPI do sistema e percentual de scaling.
+- `session_summary` no encerramento, com contadores de teclado, caracteres, movimento/cliques, roda e raw input.
 - Descoberta da janela e instalação/remoção dos hooks.
 
 ## Saída
@@ -37,7 +40,7 @@ Cada linha é um objeto JSON com `seq`, timestamp UTC, `event` e campos específ
 1. Ative somente este plugin e reproduza um fluxo por vez: File Select, pausa, diálogo/loja e gameplay.
 2. Para teclado, compare VK/scan code e `WM_CHAR` com as teclas enviadas.
 3. Para perda de foco, procure a sequência `focus:false` e confirme que não há `mousebutton down` sem o `up` correspondente depois do retorno.
-4. Para DPI/resize/fullscreen, compare `dpi_probe` e `wm_dpichanged` antes/depois da mudança e os tamanhos de cliente.
+4. Para DPI/resize/fullscreen, compare `dpi_probe`, `wm_dpichanged`, `wm_size` e `wm_displaychange` antes/depois da mudança e os tamanhos de cliente.
 5. Para não interferência, confirme que a quantidade e a ordem dos eventos são observacionais; o plugin não deve criar eventos adicionais.
 
 O plugin é diagnóstico da camada Win32/DXGI. Ele não comprova que o port completo do vanilla-mouse-keyboard está integrado ao pipeline interno de input do SoH.

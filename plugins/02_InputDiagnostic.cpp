@@ -40,9 +40,17 @@ std::array<std::uint8_t, kJumpSize> g_saved_present_bytes{};
 HWND g_window = nullptr;
 WNDPROC g_original_window_proc = nullptr;
 bool g_last_focused = false;
+bool g_focus_known = false;
+bool g_present_wait_logged = false;
 UINT g_last_dpi = 0;
 ULONGLONG g_last_dpi_probe = 0;
 std::int64_t g_event_sequence = 0;
+std::uint64_t g_key_event_count = 0;
+std::uint64_t g_char_event_count = 0;
+std::uint64_t g_mouse_move_count = 0;
+std::uint64_t g_mouse_button_count = 0;
+std::uint64_t g_mouse_wheel_count = 0;
+std::uint64_t g_raw_input_count = 0;
 thread_local bool g_in_present = false;
 thread_local bool g_in_window_proc = false;
 
@@ -85,6 +93,14 @@ void Log(const std::string& event, const std::string& fields = {}) {
     if (!fields.empty()) g_log << ',' << fields;
     g_log << "}\n";
     g_log.flush();
+}
+
+void RecordFocus(bool focused, const char* source) {
+    if (!g_focus_known || g_last_focused != focused) {
+        g_focus_known = true;
+        g_last_focused = focused;
+        Log("focus", B("focused", focused) + ',' + S("source", source));
+    }
 }
 
 void OpenLog(const SohPluginContext* context) {
@@ -188,7 +204,7 @@ void UninstallPresentHook() {
 void ProbeFocusAndDpi() {
     if (!g_window || !IsWindow(g_window)) return;
     const bool focused = GetForegroundWindow() == g_window;
-    if (focused != g_last_focused) { g_last_focused = focused; Log("focus", B("focused", focused)); }
+    RecordFocus(focused, "present_probe");
     const UINT dpi = GetDpiForWindow(g_window);
     if (dpi != g_last_dpi || GetTickCount64() - g_last_dpi_probe > 2000) LogWindowGeometry("periodic");
 }
@@ -211,23 +227,43 @@ LRESULT CALLBACK WindowProcHook(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     const int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
     switch (msg) {
     case WM_KEYDOWN: case WM_SYSKEYDOWN:
+        ++g_key_event_count;
         Log(msg == WM_SYSKEYDOWN ? "wm_syskeydown" : "wm_keydown", U("vk", wp) + ',' + U("scan_code", (lp >> 16) & 0xff) + ',' + B("repeat", (lp & 0xffff) != 1) + ',' + B("extended", (lp & (1u << 24)) != 0)); break;
     case WM_KEYUP: case WM_SYSKEYUP:
+        ++g_key_event_count;
         Log(msg == WM_SYSKEYUP ? "wm_syskeyup" : "wm_keyup", U("vk", wp) + ',' + U("scan_code", (lp >> 16) & 0xff)); break;
     case WM_CHAR: case WM_SYSCHAR:
+        ++g_char_event_count;
         Log(msg == WM_SYSCHAR ? "wm_syschar" : "wm_char", U("codepoint", wp) + ',' + U("repeat_count", lp & 0xffff)); break;
     case WM_MOUSEMOVE:
+        ++g_mouse_move_count;
         Log("wm_mousemove", I("x", x) + ',' + I("y", y) + ',' + U("buttons", wp)); break;
     case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_RBUTTONDOWN: case WM_RBUTTONUP: case WM_MBUTTONDOWN: case WM_MBUTTONUP:
+        ++g_mouse_button_count;
         Log("wm_mousebutton", S("button", msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP ? "left" : msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP ? "right" : "middle") + ',' + B("down", msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN) + ',' + I("x", x) + ',' + I("y", y) + ',' + U("buttons", wp)); break;
     case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL:
+        ++g_mouse_wheel_count;
         Log(msg == WM_MOUSEHWHEEL ? "wm_mousehwheel" : "wm_mousewheel", I("delta", GET_WHEEL_DELTA_WPARAM(wp)) + ',' + I("x", x) + ',' + I("y", y)); break;
-    case WM_SETFOCUS: Log("focus", B("focused", true)); break;
-    case WM_KILLFOCUS: Log("focus", B("focused", false)); break;
+    case WM_SETFOCUS: RecordFocus(true, "wm_setfocus"); break;
+    case WM_KILLFOCUS: RecordFocus(false, "wm_killfocus"); break;
     case WM_DPICHANGED: {
         const RECT* suggested = reinterpret_cast<const RECT*>(lp);
         Log("wm_dpichanged", U("dpi_x", LOWORD(wp)) + ',' + U("dpi_y", HIWORD(wp)) + ',' + I("suggested_left", suggested ? suggested->left : 0) + ',' + I("suggested_top", suggested ? suggested->top : 0) + ',' + I("suggested_right", suggested ? suggested->right : 0) + ',' + I("suggested_bottom", suggested ? suggested->bottom : 0));
         LogWindowGeometry("wm_dpichanged"); break;
+    }
+    case WM_SIZE:
+        Log("wm_size", U("state", wp) + ',' + U("width", LOWORD(lp)) + ',' + U("height", HIWORD(lp))); LogWindowGeometry("wm_size"); break;
+    case WM_WINDOWPOSCHANGED:
+        Log("wm_windowposchanged"); LogWindowGeometry("wm_windowposchanged"); break;
+    case WM_DISPLAYCHANGE:
+        Log("wm_displaychange", U("bits_per_pixel", wp) + ',' + U("width", LOWORD(lp)) + ',' + U("height", HIWORD(lp))); LogWindowGeometry("wm_displaychange"); break;
+    case WM_ENTERSIZEMOVE: Log("wm_entersizemove"); break;
+    case WM_EXITSIZEMOVE: Log("wm_exitsizemove"); LogWindowGeometry("wm_exitsizemove"); break;
+    case WM_INPUT: {
+        UINT raw_size = 0;
+        GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, nullptr, &raw_size, sizeof(RAWINPUTHEADER));
+        ++g_raw_input_count;
+        Log("wm_input", U("raw_size", raw_size)); break;
     }
     case WM_CAPTURECHANGED: Log("wm_capturechanged"); break;
     case WM_CANCELMODE: Log("wm_cancelmode"); break;
@@ -243,6 +279,14 @@ LRESULT CALLBACK WindowProcHook(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 extern "C" __declspec(dllexport) bool SohPluginInitialize(const SohPluginContext* context) {
     if (!context || context->api_version != SOH_PLUGIN_API_VERSION || !context->log) return false;
     OpenLog(context);
+    g_focus_known = false;
+    g_present_wait_logged = false;
+    g_key_event_count = 0;
+    g_char_event_count = 0;
+    g_mouse_move_count = 0;
+    g_mouse_button_count = 0;
+    g_mouse_wheel_count = 0;
+    g_raw_input_count = 0;
     g_running = true;
     Log("plugin_start", S("scope", "diagnostic_only") + ',' + S("behavior", "no_game_input_mutation"));
     const bool installed = CreateDummyAndInstall();
@@ -252,7 +296,10 @@ extern "C" __declspec(dllexport) bool SohPluginInitialize(const SohPluginContext
             for (int attempt = 0; attempt < 100 && !g_stop_watcher; ++attempt) {
                 Sleep(100);
                 if (g_window_hook_installed) break;
-                if (g_present_hook_installed) Log("present_waiting_for_swapchain");
+                if (g_present_hook_installed && !g_present_wait_logged) {
+                    g_present_wait_logged = true;
+                    Log("present_waiting_for_swapchain");
+                }
             }
         });
     }
@@ -266,6 +313,7 @@ extern "C" __declspec(dllexport) void SohPluginShutdown() {
     if (g_watcher.joinable()) g_watcher.join();
     if (g_window && g_original_window_proc) SetWindowLongPtrW(g_window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(g_original_window_proc));
     g_window = nullptr; g_original_window_proc = nullptr; g_window_hook_installed = false;
+    Log("session_summary", U("key_events", g_key_event_count) + ',' + U("char_events", g_char_event_count) + ',' + U("mouse_moves", g_mouse_move_count) + ',' + U("mouse_buttons", g_mouse_button_count) + ',' + U("mouse_wheels", g_mouse_wheel_count) + ',' + U("raw_input", g_raw_input_count));
     Log("plugin_stop");
     UninstallPresentHook();
     std::lock_guard lock(g_mutex);

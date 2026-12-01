@@ -23,8 +23,8 @@ extern "C" __declspec(dllexport) bool SohPluginInitialize(const SohPluginContext
     }
 
     g_context = context;
-    Log(L"03_VanillaMouseKeyboard.dll initialized in stage 2 read-only mode.");
-    Log(L"scope=build_fingerprint_and_signature_discovery; behavior=no_game_input_mutation; hooks=none");
+    Log(L"03_VanillaMouseKeyboard.dll initialized in stage 5 shadow-observer mode.");
+    Log(L"scope=observational_input_bridge; behavior=no_game_input_mutation; hooks=none; play_state_access=none");
 
     const HMODULE main_module = GetModuleHandleW(nullptr);
     const auto report = g_bridge.Discover(main_module);
@@ -41,12 +41,13 @@ extern "C" __declspec(dllexport) bool SohPluginInitialize(const SohPluginContext
     if (report.ready) {
         Log(L"runtime_bridge_ready=true");
     } else {
-        Log(L"runtime_bridge_ready=false; reason=no_reviewed_build_signature");
+        Log(L"runtime_bridge_ready=false; reason=reviewed_shadow_signatures_missing");
     }
+    Log(L"runtime_bridge_shadow=" + vanilla_mkb::FormatShadowObserver(g_bridge.PrepareShadowObserver()));
     return true;
 }
 
 extern "C" __declspec(dllexport) void SohPluginShutdown() {
-    Log(L"03_VanillaMouseKeyboard.dll shutting down; no hooks were installed.");
+    Log(L"03_VanillaMouseKeyboard.dll shutting down; shadow observer detached; no hooks were installed.");
     g_context = nullptr;
 }

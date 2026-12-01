@@ -1,12 +1,27 @@
 # Port completo do Vanilla Mouse/Keyboard para o SoH Mod Loader
 
-## Etapa 2 implementada: fingerprint e descoberta segura
+## Etapa 5 implementada: shadow observer guardado
 
-O target `03_VanillaMouseKeyboard.dll` foi adicionado ao pacote completo. Nesta etapa o plugin é somente leitura: identifica o módulo principal, registra o fingerprint PE, prepara a busca em seções executáveis e valida endereços encontrados com `VirtualQuery`. Ele não instala hooks, não acessa `PlayState`, `Player`, câmera ou `Input`, e não injeta ações.
+O target `03_VanillaMouseKeyboard.dll` foi avançado para um modo shadow observador guardado. Ele continua somente leitura: identifica o módulo principal, registra o fingerprint PE completo (incluindo timestamp), valida o manifesto da build exata e prepara a busca em seções executáveis. Ele não instala hooks, não acessa `PlayState`, `Player`, câmera ou `Input`, e não injeta ações.
 
-As entradas `play_update`, `input_update` e `game_state_main` existem no scanner como assinaturas desabilitadas. `supported_build` permanece falso até que uma build exata do SoH seja obtida, analisada e tenha padrões revisados. Assim, uma build desconhecida carrega o plugin em modo inerte em vez de receber um AOB especulativo.
+As entradas `play_update`, `input_update` e `game_state_main` continuam no scanner como assinaturas desabilitadas. A build exata já foi identificada, mas `runtime_bridge_ready` permanece falso até que os três padrões sejam derivados e revisados individualmente. Assim, mesmo a build conhecida carrega o plugin sem hook em vez de receber um AOB especulativo.
 
-O log esperado inclui `runtime_bridge_fingerprint`, uma linha `runtime_bridge_signature` para cada símbolo e `runtime_bridge_ready=false; reason=no_reviewed_build_signature`. O arquivo detalhado da etapa está em [`docs/VANILLA_MOUSE_KEYBOARD_PORT.md`](VANILLA_MOUSE_KEYBOARD_PORT.md), e o próximo marco é o modo shadow de input, ainda sem modificar a estrutura do jogo.
+O log esperado inclui `runtime_bridge_fingerprint`, uma linha `runtime_bridge_signature` para cada símbolo, `runtime_bridge_ready=false; reason=reviewed_shadow_signatures_missing` e `runtime_bridge_shadow=...;attached=false`. Esse último campo é uma trava explícita: nenhum endereço é chamado enquanto as assinaturas não forem revisadas.
+
+### Manifesto observado da build
+
+```text
+build_id=ocarina-coop-7b912675f2e0627fb5c9a7e4a5ae937e574160f1
+platform=windows-x64
+file=soh.exe
+size=41184256
+sha256=EF4470BBE7B7C7277662438190177AB9045FED3E61E77F3ECFA92A75028F5377
+fnv1a64=0x986547b145b215d3
+pe_timestamp=0x6ae85ac8 (2026-11-02T09:41:28Z)
+image_size=46944256 (0x2cc5000)
+```
+
+O executável foi usado somente para análise privada e não faz parte do repositório, do ZIP ou dos workflows.
 
 ## Estado
 

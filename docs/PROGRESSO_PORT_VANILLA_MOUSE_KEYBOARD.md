@@ -8,7 +8,7 @@ O modloader externo Windows x64 está funcional e carrega plugins por `version.d
 
 O plugin de diagnóstico `02_InputDiagnostic.dll` também está funcional como observador. Ele registra mensagens Win32, raw input, foco, DPI, resize, troca de janela e resumo de sessão, sem modificar gameplay.
 
-O plugin `03_VanillaMouseKeyboard.dll` foi criado na etapa 2. Ele está em modo somente leitura: identifica o módulo principal, registra fingerprint PE, prepara o scanner de assinaturas e permanece inerte quando a build não foi reconhecida.
+O plugin `03_VanillaMouseKeyboard.dll` foi avançado para a Fase 5 em modo shadow observer guardado. Ele registra fingerprint PE com timestamp, valida a build Ackbar Delta 9.2.3 exata e permanece sem hook enquanto as assinaturas de runtime não forem revisadas.
 
 ## Commits relevantes
 
@@ -48,8 +48,21 @@ O bridge atualmente registra:
 - base e tamanho da imagem PE;
 - assinaturas candidatas para `play_update`, `input_update` e `game_state_main`;
 - validação de endereço em seção executável com `VirtualQuery`.
+- timestamp PE e manifesto da build conhecida;
+- estado explícito `runtime_bridge_shadow;attached=false` quando não há assinaturas revisadas.
 
-As assinaturas estão desabilitadas até que uma build exata do `soh.exe` seja analisada. O plugin não instala hooks, não acessa `PlayState`, `Player`, câmera ou `Input`, não injeta botões e não chama `SendInput`, `PostMessage` ou `SetCursorPos`.
+As assinaturas continuam desabilitadas porque a análise estática do PE não forneceu, por si só, padrões suficientemente revisados para os três pontos. O plugin não instala hooks, não acessa `PlayState`, `Player`, câmera ou `Input`, não injeta botões e não chama `SendInput`, `PostMessage` ou `SetCursorPos`.
+
+### Fase 5 — resultado da análise da build real
+
+- SHA-256: `EF4470BBE7B7C7277662438190177AB9045FED3E61E77F3ECFA92A75028F5377`;
+- tamanho: `41184256` bytes;
+- timestamp PE: `0x6AE85AC8` (`2026-11-02T09:41:28Z`);
+- imagem PE: `46944256` bytes (`0x2CC5000`);
+- FNV-1a64: `0x986547b145b215d3`;
+- resultado: manifesto reconhecido, mas `runtime_bridge_ready=false` e `attached=false` por ausência de assinaturas revisadas.
+
+O `soh.exe` foi mantido em handoff privado e não foi adicionado ao Git, ao pacote ou ao GitHub.
 
 ## Validações
 

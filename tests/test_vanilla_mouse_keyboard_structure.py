@@ -20,7 +20,7 @@ class VanillaMouseKeyboardStructureTests(unittest.TestCase):
         for forbidden in ("SendInput", "PostMessage", "SendMessage", "SetCursorPos", "PlayState", "Input*", "SetWindowLongPtr", "CreateThread"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, PLUGIN)
-        self.assertIn("stage 2 read-only mode", PLUGIN)
+        self.assertIn("stage 5 shadow-observer mode", PLUGIN)
         self.assertIn("hooks=none", PLUGIN)
         self.assertIn("no_game_input_mutation", PLUGIN)
 
@@ -28,6 +28,7 @@ class VanillaMouseKeyboardStructureTests(unittest.TestCase):
         for symbol in (
             "ModuleFingerprint", "SignaturePattern", "RuntimeBridgeReport", "GetModuleFileNameW",
             "IMAGE_NT_HEADERS64", "IMAGE_SCN_MEM_EXECUTE", "VirtualQuery", "supported_build",
+            "pe_timestamp", "PrepareShadowObserver", "FormatShadowObserver",
             "play_update", "input_update", "game_state_main", "runtime_bridge_ready",
         ):
             with self.subTest(symbol=symbol):
@@ -38,7 +39,8 @@ class VanillaMouseKeyboardStructureTests(unittest.TestCase):
         self.assertIn('{"play_update", "", "", false}', BRIDGE_CPP)
         self.assertIn('{"input_update", "", "", false}', BRIDGE_CPP)
         self.assertIn('{"game_state_main", "", "", false}', BRIDGE_CPP)
-        self.assertIn("report_.supported_build = false", BRIDGE_CPP)
+        self.assertIn("IsReviewedBuild", BRIDGE_CPP)
+        self.assertIn("reviewed_shadow_signatures_missing", BRIDGE_CPP)
 
     def test_cmake_target_and_package_dependency(self):
         self.assertIn("add_library(vanilla_mouse_keyboard_plugin SHARED", CMAKE)

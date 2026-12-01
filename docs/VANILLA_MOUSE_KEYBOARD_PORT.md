@@ -1,5 +1,22 @@
 # Port completo do Vanilla Mouse/Keyboard para o SoH Mod Loader
 
+## Etapa 6 implementada: catálogo offline de candidatos
+
+A Fase 6 adiciona `tools/derive_runtime_candidates.py`, uma ferramenta offline
+que lê uma cópia do PE x64 fornecida pelo usuário, localiza anchors textuais e
+procura referências RIP-relative no `.text`. O resultado é um JSON de revisão:
+todos os candidatos começam com `reviewed=false` e `runtime_enabled=false`.
+O binário analisado nunca é alterado e o relatório não é incluído no Git.
+
+Na build privada exata desta etapa, os 8 anchors encontrados não produziram
+xrefs diretos no `.text` (`candidates=0`). Isso confirma que as strings usadas
+na primeira investigação não são, sozinhas, uma âncora suficiente para derivar
+`Play_Update`, a atualização de input ou a transição de `GameState`. Nenhuma
+assinatura foi habilitada e o plugin continua sem hooks e sem mutação de input.
+
+O relatório reproduzível foi salvo fora do repositório em
+`/home/ubuntu/analysis/phase6-runtime-candidates.json`.
+
 ## Etapa 5 implementada: shadow observer guardado
 
 O target `03_VanillaMouseKeyboard.dll` foi avançado para um modo shadow observador guardado. Ele continua somente leitura: identifica o módulo principal, registra o fingerprint PE completo (incluindo timestamp), valida o manifesto da build exata e prepara a busca em seções executáveis. Ele não instala hooks, não acessa `PlayState`, `Player`, câmera ou `Input`, e não injeta ações.

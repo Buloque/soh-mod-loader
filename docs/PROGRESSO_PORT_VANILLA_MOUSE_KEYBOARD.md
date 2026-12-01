@@ -10,6 +10,13 @@ O plugin de diagnóstico `02_InputDiagnostic.dll` também está funcional como o
 
 O plugin `03_VanillaMouseKeyboard.dll` foi avançado para a Fase 5 em modo shadow observer guardado. Ele registra fingerprint PE com timestamp, valida a build Ackbar Delta 9.2.3 exata e permanece sem hook enquanto as assinaturas de runtime não forem revisadas.
 
+Na Fase 6 foi adicionada a ferramenta offline `tools/derive_runtime_candidates.py`.
+Ela procura referências RIP-relative para anchors textuais no PE privado, mas
+emite somente candidatos com `reviewed=false` e `runtime_enabled=false`. Na
+build exata foram encontrados 8 anchors e 0 xrefs diretos no `.text`; portanto
+nenhuma assinatura foi habilitada e o plugin continua sem hooks, sem acesso a
+`PlayState` e sem mutação de input.
+
 ## Commits relevantes
 
 - `b91b3b9` — decodificação de raw input e rastreamento de troca de janela.
@@ -66,7 +73,7 @@ O `soh.exe` foi mantido em handoff privado e não foi adicionado ao Git, ao paco
 
 ## Validações
 
-Os 14 testes estruturais do projeto passaram. O build Windows/MSVC x64 do workflow [`Build Mod Loader Package`](https://github.com/Buloque/soh-mod-loader/actions/workflows/build-loader-package.yml) passou no workflow [`46506355964`](https://github.com/Buloque/soh-mod-loader/actions/runs/46506355964).
+Os 15 testes estruturais do projeto passaram. O build Windows/MSVC x64 do workflow [`Build Mod Loader Package`](https://github.com/Buloque/soh-mod-loader/actions/workflows/build-loader-package.yml) passou no workflow [`46506355964`](https://github.com/Buloque/soh-mod-loader/actions/runs/46506355964).
 
 O ZIP desse build contém:
 
@@ -98,6 +105,8 @@ Ainda não existe:
 - adaptação de `PlayState`, `Player` ou câmera;
 - assinaturas habilitadas para uma build real do SoH;
 - suporte genérico para várias builds.
+- catálogo de candidatos com fronteira de função e semântica revisadas por
+  disassembly; a Fase 6 apenas automatiza a triagem inicial offline.
 
 Portanto, o port ainda não deve ser considerado equivalente ao projeto original.
 

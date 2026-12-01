@@ -7,6 +7,7 @@ BRIDGE_H = (ROOT / "plugins" / "vanilla_runtime_bridge.h").read_text(encoding="u
 BRIDGE_CPP = (ROOT / "plugins" / "vanilla_runtime_bridge.cpp").read_text(encoding="utf-8")
 CMAKE = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
 DOC = (ROOT / "docs" / "VANILLA_MOUSE_KEYBOARD_PORT.md").read_text(encoding="utf-8")
+PHASE6_TOOL = (ROOT / "tools" / "derive_runtime_candidates.py").read_text(encoding="utf-8")
 
 
 class VanillaMouseKeyboardStructureTests(unittest.TestCase):
@@ -57,6 +58,19 @@ class VanillaMouseKeyboardStructureTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertIn(text, DOC)
+
+    def test_phase6_candidate_tool_is_offline_and_review_gated(self):
+        for text in (
+            "offline",
+            "reviewed=false",
+            "no_hooks",
+            "no_input_mutation",
+            "X86_REG_RIP",
+        ):
+            with self.subTest(text=text):
+                self.assertIn(text, PHASE6_TOOL)
+        self.assertIn('"runtime_enabled": False', PHASE6_TOOL)
+        self.assertIn("Etapa 6 implementada", DOC)
 
 
 if __name__ == "__main__":

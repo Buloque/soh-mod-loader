@@ -151,28 +151,185 @@ Cuidados que essa técnica pede:
 
 ## Criar ou mudar opções no menu Esc
 
-O loader não tem API de menu: um plugin simples não consegue criar nem mudar opções. As duas coisas são possíveis
-mudando o código do menu, com a técnica acima: para criar, acrescente linhas; para mudar, altere as da opção que já
-existe. No código do Ship, uma opção é criada assim:
+O loader não tem API de menu, mas há dois caminhos:
+
+| Caminho | Serve para | Onde o valor fica |
+| --- | --- | --- |
+| **A. Desenhar suas opções** com um desvio simples | Criar opções | Em um arquivo do seu mod |
+| **B. Mudar o código do menu** (técnica acima) | Criar e mudar opções | No `shipofharkinian.json` |
+
+### Caminho A: desenhar opções junto de uma que já existe
+
+O jogo desenha as opções do menu uma a uma com `Ship::Menu::MenuDrawItem`. Desvie essa função, chame a original e,
+quando a opção desenhada for a sua **âncora**, desenhe os seus controles chamando o ImGui do próprio `soh.exe`.
+
+**1. Escolha uma âncora que passe por `MenuDrawItem`.** As opções registradas com `AddWidget` passam. Muitas telas
+são desenhadas direto com `UIWidgets` e nunca passam por lá: é o caso de quase todo o editor de controles, inclusive
+**Right Stick Aiming**. A âncora `gSettings.ImGuiScale` (**ImGui Menu Scaling**) é a última opção da primeira coluna de
+Settings > General, nas duas versões da tabela, então a sua seção aparece no fim dessa coluna.
+
+**2. Use a assinatura da sua versão.** Ela muda de um `soh.exe` para outro:
+
+| | Ship 9.3.2 oficial | Ocarina Story Co-op v1.0.5 |
+| --- | --- | --- |
+| `TimeDateStamp` / `SizeOfImage` | `0x6B160C01` / `0x07E7D000` | `0x6AE85AC8` / `0x02CC5000` |
+| `MenuDrawItem` recebe | `menu, widget, cor` | `menu, widget, largura, cor` |
+| `MenuDrawItem` | `0x852600` | `0xEE9EB0` |
+| `ImGui::SeparatorText` | `0x100CB50` | `0x17E3860` |
+| `ImGui::Checkbox` | `0xFFE540` | `0x17D5260` |
+| `ImGui::BeginCombo` | `0xFFC990` | `0x17D3340` |
+| `ImGui::EndCombo` | `0x1004100` | `0x17DAF10` |
+| `ImGui::Selectable` | `0x100C180` | `0x17E2E80` |
+| Primeiros bytes de `MenuDrawItem` | `48 8B C4 53 56 57 41 54 41 55 41 56 41 57` | `44 89 4C 24 20 44 89 44 24 18 48 89 54 24 10` |
+
+O último argumento é a **cor do tema**, não um indicador de busca: não filtre por ele. Para outra versão, tire os
+endereços e a assinatura do `soh.pdb` do mesmo build. O release oficial do Ship traz `debug\soh.pdb`; o zip do Co-op
+não traz (o artefato Windows do GitHub Actions do projeto traz, enquanto não expira).
+
+**3. Exemplo completo** para o 9.3.2 oficial (compila, mas ainda não foi conferido dentro do jogo). Compile como no
+primeiro mod:
 
 ```cpp
-WidgetPath path = { "Settings", "Controls", SECTION_COLUMN_2 };
+#include <windows.h>
 
-SohGui::mSohMenu->AddWidget(path, "Meu Mod", WIDGET_SEPARATOR_TEXT);
-SohGui::mSohMenu->AddWidget(path, "Ligar meu recurso", WIDGET_CVAR_CHECKBOX)
-    .CVar(CVAR_SETTING("MeuMod.Ligado"))
-    .Options(CheckboxOptions().Tooltip("O que essa opcao faz."));
+#include <cstdint>
+#include <cstring>
+
+#include "soh_plugin_api.h"
+
+namespace {
+
+struct ImVec2 { float x, y; };
+
+using MenuDrawItemFn = void (*)(void* menu, void* widget, int cor);
+using SeparatorTextFn = void (*)(const char* texto);
+using CheckboxFn = bool (*)(const char* rotulo, bool* valor);
+using BeginComboFn = bool (*)(const char* rotulo, const char* atual, int flags);
+using EndComboFn = void (*)();
+// O ultimo argumento e uma referencia. Passar 0 no lugar derruba o jogo ao abrir a lista.
+using SelectableFn = bool (*)(const char* rotulo, bool marcado, int flags, const ImVec2& tamanho);
+
+constexpr uint8_t kPrologue[] = { 0x48, 0x8B, 0xC4, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57 };
+
+uint8_t* gGame = nullptr;
+MenuDrawItemFn gOriginal = nullptr;
+bool gLigado = true;
+int gModo = 0;
+
+template <typename T> T Game(uintptr_t rva) {
+    return reinterpret_cast<T>(gGame + rva);
+}
+
+void DesenharOpcoes() {
+    Game<SeparatorTextFn>(0x100CB50)("Meu Mod");
+    Game<CheckboxFn>(0xFFE540)("Ligar meu recurso##meumod", &gLigado);
+
+    const char* modos[] = { "Segurar", "Alternar" };
+    if (Game<BeginComboFn>(0xFFC990)("Modo##meumod", modos[gModo], 0)) {
+        for (int i = 0; i < 2; i++) {
+            if (Game<SelectableFn>(0x100C180)(modos[i], gModo == i, 0, ImVec2{ 0, 0 })) {
+                gModo = i;
+            }
+        }
+        Game<EndComboFn>(0x1004100)();
+    }
+    // Para manter os valores, grave-os em um arquivo do seu mod quando mudarem.
+}
+
+void MenuDrawItemDesviado(void* menu, void* widget, int cor) {
+    gOriginal(menu, widget, cor);
+
+    // O nome da variavel (CVar) da opcao fica no byte 0x20 do widget.
+    const char* cvar = *reinterpret_cast<const char**>(static_cast<uint8_t*>(widget) + 0x20);
+    if (cvar && std::strcmp(cvar, "gSettings.ImGuiScale") == 0) {
+        DesenharOpcoes();
+    }
+}
+
+// Salto absoluto de 14 bytes: jmp qword ptr [rip+0], seguido do endereco.
+void EscreverSalto(uint8_t* onde, const void* destino) {
+    const uint8_t jmp[] = { 0xFF, 0x25, 0, 0, 0, 0 };
+    std::memcpy(onde, jmp, sizeof(jmp));
+    std::memcpy(onde + sizeof(jmp), &destino, sizeof(destino));
+}
+
+bool Instalar() {
+    gGame = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
+    const auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(gGame);
+    const auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(gGame + dos->e_lfanew);
+    if (nt->FileHeader.TimeDateStamp != 0x6B160C01 || nt->OptionalHeader.SizeOfImage != 0x07E7D000) {
+        return false;
+    }
+
+    uint8_t* alvo = gGame + 0x852600;
+    if (std::memcmp(alvo, kPrologue, sizeof(kPrologue)) != 0) {
+        return false; // outro mod ja desviou esta funcao
+    }
+
+    // Trampolim: os bytes originais e um salto de volta, para continuar chamando a funcao do jogo.
+    auto* trampolim = static_cast<uint8_t*>(
+        VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    if (!trampolim) {
+        return false;
+    }
+    std::memcpy(trampolim, alvo, sizeof(kPrologue));
+    EscreverSalto(trampolim + sizeof(kPrologue), alvo + sizeof(kPrologue));
+    gOriginal = reinterpret_cast<MenuDrawItemFn>(trampolim);
+
+    DWORD antes = 0;
+    if (!VirtualProtect(alvo, sizeof(kPrologue), PAGE_EXECUTE_READWRITE, &antes)) {
+        return false;
+    }
+    EscreverSalto(alvo, reinterpret_cast<const void*>(&MenuDrawItemDesviado));
+    VirtualProtect(alvo, sizeof(kPrologue), antes, &antes);
+    FlushInstructionCache(GetCurrentProcess(), alvo, sizeof(kPrologue));
+    return true;
+}
+
+} // namespace
+
+extern "C" __declspec(dllexport) bool SohPluginInitialize(const SohPluginContext* context) {
+    return context && context->api_version == SOH_PLUGIN_API_VERSION && Instalar();
+}
 ```
 
-O seu código lê o valor com `CVarGetInteger(CVAR_SETTING("MeuMod.Ligado"), 0)`, e o jogo o salva no
-`shipofharkinian.json`. Para virar um mod em DLL:
+**Se nada aparecer**, grave um log em cada passo e confira nesta ordem:
 
-1. Coloque as linhas **dentro de uma função de menu que já existe**, no código do Ship da mesma versão do seu `soh.exe`.
+1. A versão e os primeiros bytes bateram e o desvio foi instalado?
+2. `MenuDrawItemDesviado` é chamada quando o menu está aberto?
+3. O nome da âncora aparece entre os `cvar` recebidos? Se não aparecer, aquela tela não usa `MenuDrawItem`.
+
+**Limites:** só um mod pode desviar `MenuDrawItem` com esta receita (o segundo encontra os bytes mudados e desiste), e
+os controles saem sem o estilo próprio das opções do Ship.
+
+### Caminho B: mudar o código do menu
+
+Para opções com a aparência do menu, busca e valor salvo pelo jogo, ou para alterar uma opção existente, mude o código
+do menu com a técnica da seção anterior. No código do Ship, uma opção é criada assim:
+
+```cpp
+{
+    WidgetPath path = { "Settings", "Controls", SECTION_COLUMN_2 };
+
+    AddWidget(path, "Meu Mod", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Ligar meu recurso", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_SETTING("MeuMod.Ligado"))
+        .Options(CheckboxOptions().Tooltip("O que essa opcao faz."));
+}
+```
+
+O seu código lê o valor com `CVarGetInteger(CVAR_SETTING("MeuMod.Ligado"), 0)`. Para virar um mod em DLL:
+
+1. Coloque o bloco, com as chaves, **no final de uma função de menu que já existe** (neste exemplo,
+   `SohMenu::AddMenuSettings`, em `SohMenuSettings.cpp`), no código do Ship da mesma versão do seu `soh.exe`. A aba de
+   destino precisa já ter sido criada nesse ponto.
 2. Gere a DLL ligada ao `soh.pdb`, como na pasta
    [`dll/`](https://github.com/Buloque/vanilla-mouse-keyboard/tree/main/dll) do Vanilla Mouse/Keyboard.
 
 Cuidados:
 
-- **Essa ferramenta foi feita para o Vanilla Mouse/Keyboard.** Para outro mod, o `build.py` precisa ser adaptado.
+- **Essa ferramenta foi feita para o Vanilla Mouse/Keyboard.** Para outro mod, o `build.py` e o `plugin\plugin.cpp`
+  precisam ser adaptados.
 - **Dois mods não podem substituir a mesma função**, porque um anula o outro. O Vanilla Mouse/Keyboard já substitui
-  funções do menu, como a da tela About.
+  `SohMenu::AddMenuSettings`, que monta **todo o menu Settings** (inclusive o do exemplo acima), além de funções do
+  editor de controles. Para conviver com ele, use outra função de menu ou o caminho A.

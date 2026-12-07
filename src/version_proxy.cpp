@@ -135,15 +135,62 @@ DWORD WINAPI LoaderThread(void*) {
     return 0;
 }
 
+// Plugins that change game code must be in place before the game runs. When this DLL is loaded together with the
+// executable, the loader borrows the entry point: plugins load first, on the main thread, and then the game starts.
+using EntryPoint = DWORD(WINAPI*)(void*);
+constexpr size_t kPatchSize = 12; // mov rax, address; jmp rax
+unsigned char* g_entry = nullptr;
+unsigned char g_entry_bytes[kPatchSize]{};
+
+bool WriteEntry(const unsigned char* bytes) {
+    DWORD protection = 0;
+    if (!VirtualProtect(g_entry, kPatchSize, PAGE_EXECUTE_READWRITE, &protection)) {
+        return false;
+    }
+    CopyMemory(g_entry, bytes, kPatchSize);
+    VirtualProtect(g_entry, kPatchSize, protection, &protection);
+    FlushInstructionCache(GetCurrentProcess(), g_entry, kPatchSize);
+    return true;
+}
+
+DWORD WINAPI StartPluginsThenGame(void* parameter) {
+    WriteEntry(g_entry_bytes);
+    LoaderThread(nullptr);
+    return reinterpret_cast<EntryPoint>(g_entry)(parameter);
+}
+
+bool HookEntryPoint() {
+    auto* base = reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    if (nt->OptionalHeader.AddressOfEntryPoint == 0) {
+        return false;
+    }
+    g_entry = base + nt->OptionalHeader.AddressOfEntryPoint;
+    CopyMemory(g_entry_bytes, g_entry, kPatchSize);
+
+    unsigned char jump[kPatchSize] = { 0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0 };
+    const auto destination = reinterpret_cast<ULONG_PTR>(&StartPluginsThenGame);
+    CopyMemory(jump + 2, &destination, sizeof(destination));
+    return WriteEntry(jump);
+}
+
 FARPROC RealExport(const char* name) {
+    if (!g_real_version) {
+        LoadRealVersionDll();
+    }
     return g_real_version ? GetProcAddress(g_real_version, name) : nullptr;
 }
 
 } // namespace
 
-extern "C" BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
+extern "C" BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(instance);
+        // reserved is set when the DLL is loaded with the process, before the game's entry point has run.
+        if (reserved != nullptr && HookEntryPoint()) {
+            return TRUE;
+        }
         HANDLE thread = CreateThread(nullptr, 0, &LoaderThread, nullptr, 0, nullptr);
         if (thread) {
             CloseHandle(thread);

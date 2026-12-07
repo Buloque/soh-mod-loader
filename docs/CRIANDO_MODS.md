@@ -148,3 +148,31 @@ Cuidados que essa técnica pede:
 - **Variáveis do jogo** devem continuar sendo as do jogo, não cópias suas.
 - **Não mude o tamanho de estruturas** que o jogo aloca.
 - **Não distribua** o `.pdb`, o `soh.exe` ou arquivos de assets do jogo.
+
+## Criar ou mudar opções no menu Esc
+
+O loader não tem API de menu: um plugin simples não consegue criar nem mudar opções. As duas coisas são possíveis
+mudando o código do menu, com a técnica acima: para criar, acrescente linhas; para mudar, altere as da opção que já
+existe. No código do Ship, uma opção é criada assim:
+
+```cpp
+WidgetPath path = { "Settings", "Controls", SECTION_COLUMN_2 };
+
+SohGui::mSohMenu->AddWidget(path, "Meu Mod", WIDGET_SEPARATOR_TEXT);
+SohGui::mSohMenu->AddWidget(path, "Ligar meu recurso", WIDGET_CVAR_CHECKBOX)
+    .CVar(CVAR_SETTING("MeuMod.Ligado"))
+    .Options(CheckboxOptions().Tooltip("O que essa opcao faz."));
+```
+
+O seu código lê o valor com `CVarGetInteger(CVAR_SETTING("MeuMod.Ligado"), 0)`, e o jogo o salva no
+`shipofharkinian.json`. Para virar um mod em DLL:
+
+1. Coloque as linhas **dentro de uma função de menu que já existe**, no código do Ship da mesma versão do seu `soh.exe`.
+2. Gere a DLL ligada ao `soh.pdb`, como na pasta
+   [`dll/`](https://github.com/Buloque/vanilla-mouse-keyboard/tree/main/dll) do Vanilla Mouse/Keyboard.
+
+Cuidados:
+
+- **Essa ferramenta foi feita para o Vanilla Mouse/Keyboard.** Para outro mod, o `build.py` precisa ser adaptado.
+- **Dois mods não podem substituir a mesma função**, porque um anula o outro. O Vanilla Mouse/Keyboard já substitui
+  funções do menu, como a da tela About.

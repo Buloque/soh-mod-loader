@@ -88,6 +88,32 @@ meu-mod.zip
     └── 50_MeuMod.dll
 ```
 
+## Mostrar o nome do mod no menu do jogo
+
+Com o [Vanilla Mouse/Keyboard](https://github.com/Buloque/vanilla-mouse-keyboard) instalado, o menu do jogo
+(Esc > Settings > General > About) mostra **MOD LOADED:** e o nome de cada mod que se registrou. Para entrar na lista,
+acrescente o nome à variável de ambiente `SOH_MODLOADER_MODS`, separando os nomes por `;`, dentro do
+`SohPluginInitialize`:
+
+```cpp
+wchar_t atual[1024] = {};
+GetEnvironmentVariableW(L"SOH_MODLOADER_MODS", atual, 1024);
+
+std::wstring nomes = atual;
+if (!nomes.empty()) {
+    nomes += L";";
+}
+nomes += L"Meu Mod";
+
+SetEnvironmentVariableW(L"SOH_MODLOADER_MODS", nomes.c_str());
+```
+
+- **Acrescente, não substitua**, senão você apaga o nome dos outros mods.
+- **Use nomes sem acento**, porque o texto pode sair quebrado no menu.
+- **Quem desenha a lista é o Vanilla Mouse/Keyboard, não o loader.** Sem ele, nada aparece no menu, e o seu mod
+  funciona do mesmo jeito.
+- **Nada fica gravado.** A lista é montada de novo a cada abertura: um mod removido some dela.
+
 ## Dicas
 
 - **Prefixo numérico no nome** (`10_`, `50_`) define a ordem de carregamento.

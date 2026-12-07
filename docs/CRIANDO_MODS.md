@@ -186,7 +186,7 @@ O último argumento é a **cor do tema**, não um indicador de busca: não filtr
 endereços e a assinatura do `soh.pdb` do mesmo build. O release oficial do Ship traz `debug\soh.pdb`; o zip do Co-op
 não traz (o artefato Windows do GitHub Actions do projeto traz, enquanto não expira).
 
-**3. Exemplo completo** para o 9.3.2 oficial (compila, mas ainda não foi conferido dentro do jogo). Compile como no
+**3. Exemplo completo** para o 9.3.2 oficial. Compile como no
 primeiro mod:
 
 ```cpp

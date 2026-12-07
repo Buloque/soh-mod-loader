@@ -25,7 +25,7 @@ desconfiar de um `version.dll` fora do Windows; o código está em [`src/`](src/
 
 | Mod | O que faz | Versões do Ship |
 | --- | --- | --- |
-| [Vanilla Mouse/Keyboard](https://github.com/Buloque/vanilla-mouse-keyboard) | Mouse e teclado no jogo inteiro: câmera, mira, menus, inventário, nome do save e ocarina | 9.3.2 oficial |
+| [Vanilla Mouse/Keyboard](https://github.com/Buloque/vanilla-mouse-keyboard) | Mouse e teclado no jogo inteiro: câmera, mira, menus, inventário, nome do save e ocarina | 9.3.2 oficial e Ocarina Story Co-op v1.0.5 (um zip para cada) |
 | [LinkSprint](https://github.com/Buloque/soh-link-sprint) | Corrida no Shift (customizável) com aumento de velocidade, FOV dinâmico (desativado em cenas pré-renderizadas) e hot-reload via INI | SoH-Dewey-Charlie-Win64, OcarinaStoryCoop v1.0.5 |
 
 Fez um mod? Abra uma issue com o link.

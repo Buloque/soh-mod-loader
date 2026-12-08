@@ -23,6 +23,28 @@ extern "C" {
 
 typedef void (*SohMenuFn)(void* user);
 
+// A message in the corner of the screen, the same ones the game shows. Fill it with SohNotificationInit() first.
+typedef struct SohNotification {
+    uint32_t struct_size;
+
+    // Up to three pieces of text side by side; each one may be NULL, but not all of them. UTF-8, cut at
+    // SOH_NOTIFICATION_MAXIMUM_TEXT bytes. The texts are copied: they need not stay alive.
+    const char* prefix;
+    const char* message;
+    const char* suffix;
+
+    // 0xAABBGGRR; 0 keeps the game's color for that piece.
+    uint32_t prefix_color;
+    uint32_t message_color;
+    uint32_t suffix_color;
+
+    float seconds; // time on screen; 0 uses what the player chose in Settings > Notifications
+    int mute;      // 1 shows it without the sound (the player can also silence them all in that menu)
+} SohNotification;
+
+#define SOH_NOTIFICATION_MAXIMUM_TEXT 255
+#define SOH_NOTIFICATION_MAXIMUM_WAITING 32
+
 typedef struct SohMenuApi {
     uint32_t struct_size;
     uint32_t version;
@@ -73,10 +95,22 @@ typedef struct SohMenuApi {
     // Only inside a draw function. Sizes up to 2048, and 16 different names for all mods together.
     int (*image)(const char* name, const uint8_t* rgba, int width, int height, uint32_t revision, float show_width,
                  float show_height);
+
+    // Added after image: test SOH_MENU_HAS(api, notify) before calling it.
+
+    // Shows a notification. Unlike the controls, it may be called at any time and from any thread, also inside
+    // SohPluginInitialize: the loader shows it on the game's next frame. Returns 0 if it was refused (no text, too many
+    // waiting, or this game cannot show notifications).
+    int (*notify)(const SohNotification* notification);
 } SohMenuApi;
 
 #define SOH_MENU_HAS(api, field) ((api)->struct_size >= offsetof(SohMenuApi, field) + sizeof((api)->field))
 #define SOH_MENU_MAXIMUM_TRIANGLES 40000
+
+static inline void SohNotificationInit(SohNotification* notification) {
+    ZeroMemory(notification, sizeof(*notification));
+    notification->struct_size = sizeof(*notification);
+}
 
 typedef const SohMenuApi* (*SohModLoaderMenuApiFn)(uint32_t version);
 

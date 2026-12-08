@@ -345,6 +345,44 @@ gMenu->on_ready(&AoComecar, nullptr);
   Um laço sem fim trava o jogo inteiro.
 - Ao fechar o jogo com a sua aba do topo selecionada, ele reabre em **Settings**. Assim, remover o mod não quebra o menu.
 
+## Mostrar notificações
+
+O seu mod pode usar as notificações do próprio Ship, as mesmas do botão de teste em **Settings > Notifications**.
+Precisa do loader **1.3.0 ou mais novo**, no Ship 9.3.2 oficial ou no Ocarina Story Co-op v1.0.5. A função está na
+mesma API do menu (`soh_menu_api.h`), mas o seu mod não precisa ter menu para usá-la.
+
+```cpp
+#include "soh_menu_api.h"
+
+void Avisar(const SohMenuApi* api) {
+    if (!api || !SOH_MENU_HAS(api, notify)) {
+        return; // loader antigo ou jogo desconhecido: o mod segue sem o aviso
+    }
+    SohNotification aviso;
+    SohNotificationInit(&aviso);       // obrigatorio: zera e informa o tamanho
+    aviso.prefix = "Meu Mod:";
+    aviso.message = "ligado";
+    aviso.suffix = nullptr;
+    aviso.message_color = 0xFF00FFFF;  // 0xAABBGGRR: amarelo; 0 mantem a cor do jogo
+    aviso.seconds = 5.0f;              // 0 usa a duracao escolhida pelo jogador
+    aviso.mute = 0;                    // 1 mostra sem o som
+    api->notify(&aviso);
+}
+```
+
+Chame com `Avisar(SohGetMenuApi())`.
+
+O [**guia completo de notificações**](NOTIFICACOES.md) tem um mod pronto do zero, todos os campos, cores, o que o jogador
+controla e os problemas comuns.
+
+- Pode chamar a qualquer momento e de qualquer thread, inclusive dentro do `SohPluginInitialize`: o loader mostra no
+  próximo quadro do jogo. Não chame de dentro do `DllMain`.
+- Os textos são copiados; cada um é cortado em 255 bytes. Escreva curto: o jogo não quebra a linha, e um texto longo sai da tela.
+- Devolve `0` quando recusa: nenhum texto, 32 avisos já esperando, ou o jogo não permite.
+- Posição, tamanho, duração padrão e silêncio são escolhas do jogador no menu do Ship e valem para o seu aviso.
+- Não chame a cada quadro: avise quando algo acontecer.
+- Ícones de itens ainda não são suportados.
+
 ## Mostrar o nome do mod no menu do jogo
 
 O loader (1.1.0 ou mais recente) mostra no menu do jogo (Esc > Settings > General > About) **MOD LOADED:** e o nome

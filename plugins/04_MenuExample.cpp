@@ -53,6 +53,17 @@ void DrawOptions(void*) {
     }
 
     g_menu->text(g_last_change);
+
+    if (SOH_MENU_HAS(g_menu, notify) && g_menu->button("Mostrar notificacao")) {
+        SohNotification notification;
+        SohNotificationInit(&notification);
+        notification.prefix = "Exemplo:";
+        notification.message = "notificacao do mod";
+        char count[32];
+        std::snprintf(count, sizeof(count), "(%d cliques)", clicks);
+        notification.suffix = count;
+        g_menu->notify(&notification);
+    }
 }
 
 void DrawAbout(void*) {

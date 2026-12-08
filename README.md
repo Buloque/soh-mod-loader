@@ -13,7 +13,7 @@ No menu do jogo, **Esc > Settings > General > About** mostra **MOD LOADED:** e o
 funciona no Ship of Harkinian 9.3.2 oficial e no Ocarina Story Co-op v1.0.5; em outras versões os mods carregam do
 mesmo jeito, só sem a lista. Se você usa o Vanilla Mouse/Keyboard, não precisa dele para ver a lista.
 
-Os mods também podem criar abas e páginas próprias no menu Esc, com controles, valores salvos e imagens, nas mesmas
+Os mods também podem mostrar as notificações do próprio jogo e criar abas e páginas próprias no menu Esc, com controles, valores salvos e imagens, nas mesmas
 duas versões do jogo.
 
 ## Instalar
@@ -41,6 +41,8 @@ Fez um mod? Abra uma issue com o link.
 ## Criar um mod
 
 [**Guia: como criar um mod**](docs/CRIANDO_MODS.md): a API, um exemplo completo, funções disponíveis, limites e dicas.
+
+[Guia de notificações](docs/NOTIFICACOES.md): mostrar os avisos do próprio jogo, com um mod pronto do zero.
 
 [Estendendo a API do menu](docs/ESTENDENDO_API_MENU.md): como acrescentar um controle que ainda não existe.
 

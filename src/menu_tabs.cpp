@@ -4,6 +4,7 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <mutex>
 #include <string>
 
 namespace soh_loader {
@@ -49,6 +50,7 @@ struct Build {
     std::uint32_t d3d11_start_frame;
     std::uint32_t opengl_functions;
     std::uint32_t opengl_start_frame;
+    std::uint32_t notification_emit; // Notification::Emit
 };
 
 constexpr Build kBuilds[] = {
@@ -64,7 +66,8 @@ constexpr Build kBuilds[] = {
       0x0102FCA0u, 0x010383E0u, 0x01037D80u,
       0x00D48B70u, 0x00D490C0u, 0x00D48BE0u, 0x00D49130u, 0x00D48F00u,
       0x0102DCF0u, 0x0102C990u, 0x01004090u, 0x010528B0u, 0x01052DB0u, 0x010569E0u, 0x01056730u,
-      0x01004E90u, 0x012EEAD0u, 0x00DE7A70u, 0x012EAC00u, 0x00DE1AF0u },
+      0x01004E90u, 0x012EEAD0u, 0x00DE7A70u, 0x012EAC00u, 0x00DE1AF0u,
+      0x00801720u },
     // Ocarina Story Co-op v1.0.5
     { 0x6AE85AC8u, 0x02CC5000u,
       0x00F40430u,
@@ -76,7 +79,8 @@ constexpr Build kBuilds[] = {
       0x018064E0u, 0x0180EC50u, 0x0180E5F0u,
       0x01606490u, 0x01606A70u, 0x01606510u, 0x01606AE0u, 0x01606880u,
       0x018044B0u, 0x018032D0u, 0x017DAE90u, 0x01828790u, 0x01828CE0u, 0x0182C840u, 0x0182C590u,
-      0x017DBAA0u, 0x01B3D7B8u, 0x016A4F90u, 0x01B391D8u, 0x0169F090u },
+      0x017DBAA0u, 0x01B3D7B8u, 0x016A4F90u, 0x01B391D8u, 0x0169F090u,
+      0x00E7C3A0u },
 };
 
 // The game's top tabs and side tabs (SohMenu*.cpp). A mod page cannot take one of these names.
@@ -146,6 +150,22 @@ constexpr std::size_t kCustomFunctionOffset = 0x110; // after name, cVar, type, 
 struct ImVec2 {
     float x, y;
 };
+struct ImVec4 {
+    float x, y, z, w;
+};
+// Notification::Options (Notification.h), the same in 9.3.2 and Co-op. Passed by value: the game destroys it.
+struct NotificationOptions {
+    std::uint32_t id = 0;
+    const char* item_icon = nullptr;
+    std::string prefix;
+    ImVec4 prefix_color{ 0.5f, 0.5f, 1.0f, 1.0f };
+    std::string message;
+    ImVec4 message_color{ 0.7f, 0.7f, 0.7f, 1.0f };
+    std::string suffix;
+    ImVec4 suffix_color{ 1.0f, 0.5f, 0.5f, 1.0f };
+    float remaining_time = 0.0f; // seconds
+    bool mute = false;
+};
 
 // The game's own functions.
 struct Game {
@@ -176,6 +196,7 @@ struct Game {
     void (*push_clip_rect)(void* list, const ImVec2& low, const ImVec2& high, bool intersect);
     void (*pop_clip_rect)(void* list);
     void (*image)(void* texture, const ImVec2& size, const ImVec2& uv0, const ImVec2& uv1);
+    void (*notification_emit)(NotificationOptions notification);
 } g_game{};
 
 using AddMenuNetworkFn = void (*)(void* menu);
@@ -274,17 +295,62 @@ struct Picture {
 std::vector<Picture> g_pictures;
 void* g_renderer = nullptr; // the game's renderer, seen when it starts a frame
 
+// ---- Notifications ----
+
+// The game keeps them in a list without a lock, that its interface reads. So any thread only adds here, and the start of
+// a frame, on the thread that draws the interface, hands them to the game.
+std::mutex g_notification_lock;
+std::vector<NotificationOptions> g_notifications;
+bool g_notifications_unavailable = false; // the frames could not be watched
+
+std::string Cut(const char* text) {
+    if (!text) {
+        return {};
+    }
+    std::size_t length = strnlen(text, SOH_NOTIFICATION_MAXIMUM_TEXT + 1);
+    if (length > SOH_NOTIFICATION_MAXIMUM_TEXT) {
+        length = SOH_NOTIFICATION_MAXIMUM_TEXT;
+        while (length > 0 && (static_cast<unsigned char>(text[length]) & 0xC0) == 0x80) {
+            --length; // not in the middle of a UTF-8 character
+        }
+    }
+    return std::string(text, length);
+}
+
+void SetColor(ImVec4& color, std::uint32_t value) {
+    if (value != 0) {
+        color = { (value & 255) / 255.0f, ((value >> 8) & 255) / 255.0f, ((value >> 16) & 255) / 255.0f,
+                  (value >> 24) / 255.0f };
+    }
+}
+
+void DeliverNotifications() {
+    if (!g_ready) {
+        return;
+    }
+    std::vector<NotificationOptions> waiting;
+    {
+        const std::lock_guard<std::mutex> lock(g_notification_lock);
+        waiting.swap(g_notifications);
+    }
+    for (NotificationOptions& notification : waiting) {
+        g_game.notification_emit(std::move(notification));
+    }
+}
+
 using StartFrameFn = void (*)(void* renderer);
 StartFrameFn g_next_d3d11_frame = nullptr;
 StartFrameFn g_next_opengl_frame = nullptr;
 
 void D3d11Frame(void* renderer) {
     g_renderer = renderer;
+    DeliverNotifications();
     g_next_d3d11_frame(renderer);
 }
 
 void OpenGlFrame(void* renderer) {
     g_renderer = renderer;
+    DeliverNotifications();
     g_next_opengl_frame(renderer);
 }
 
@@ -389,6 +455,10 @@ void ApiSetString(const char* mod, const char* key, const char* value) {
     }
 }
 
+int ApiNotify(const SohNotification* notification) {
+    return QueueNotification(notification) ? 1 : 0;
+}
+
 constexpr SohMenuApi kApi = {
     sizeof(SohMenuApi), SOH_MENU_API_VERSION,
     &ApiAddPage,        &ApiOnReady,
@@ -398,6 +468,7 @@ constexpr SohMenuApi kApi = {
     &ApiGetInt,         &ApiSetInt,
     &ApiGetString,      &ApiSetString,
     &ApiCanvas,         &ApiImage,
+    &ApiNotify,
 };
 
 // ---- Building the menu ----
@@ -559,6 +630,34 @@ bool IsValidKey(const char* name) {
     return true;
 }
 
+bool QueueNotification(const SohNotification* source) {
+    if (!source || source->struct_size < sizeof(SohNotification) || g_notifications_unavailable) {
+        return false;
+    }
+    NotificationOptions notification;
+    notification.prefix = Cut(source->prefix);
+    notification.message = Cut(source->message);
+    notification.suffix = Cut(source->suffix);
+    if (notification.prefix.empty() && notification.message.empty() && notification.suffix.empty()) {
+        return false;
+    }
+    SetColor(notification.prefix_color, source->prefix_color);
+    SetColor(notification.message_color, source->message_color);
+    SetColor(notification.suffix_color, source->suffix_color);
+    // Anything that is not a positive number (also NaN) keeps 0: the player's duration.
+    if (source->seconds > 0.0f) {
+        notification.remaining_time = source->seconds < 600.0f ? source->seconds : 600.0f;
+    }
+    notification.mute = source->mute != 0;
+
+    const std::lock_guard<std::mutex> lock(g_notification_lock);
+    if (g_notifications.size() >= SOH_NOTIFICATION_MAXIMUM_WAITING) {
+        return false;
+    }
+    g_notifications.push_back(std::move(notification));
+    return true;
+}
+
 bool RegisterPage(const char* tab, const char* page, SohMenuFn draw, void* user) {
     if (!g_open) {
         Log("Menu: add_page is only accepted during SohPluginInitialize.");
@@ -631,8 +730,10 @@ void InstallMenuTabs() {
     Bind(g_game.push_clip_rect, base, build.push_clip_rect);
     Bind(g_game.pop_clip_rect, base, build.pop_clip_rect);
     Bind(g_game.image, base, build.image);
+    Bind(g_game.notification_emit, base, build.notification_emit);
     WatchFrames(base, build.d3d11_functions, build.d3d11_start_frame, &D3d11Frame, g_next_d3d11_frame);
     WatchFrames(base, build.opengl_functions, build.opengl_start_frame, &OpenGlFrame, g_next_opengl_frame);
+    g_notifications_unavailable = !g_next_d3d11_frame && !g_next_opengl_frame;
 
     HookFunction(base + build.save_config, build.save_prologue, build.save_prologue_length,
                  reinterpret_cast<void*>(&SaveDetour), reinterpret_cast<void**>(&g_next_save));

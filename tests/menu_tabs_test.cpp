@@ -47,6 +47,22 @@ int main() {
     Check("good keys", IsValidKey("MenuExample") && IsValidKey("max_speed-2"));
     Check("bad keys", !IsValidKey("") && !IsValidKey("a.b") && !IsValidKey("a b") && !IsValidKey(nullptr));
 
+    using soh_loader::QueueNotification;
+    SohNotification note;
+    SohNotificationInit(&note);
+    Check("notification without text: refused", !QueueNotification(&note) && !QueueNotification(nullptr));
+    note.message = "";
+    Check("notification with empty text: refused", !QueueNotification(&note));
+    note.message = "Hello";
+    note.struct_size = 4;
+    Check("notification of a wrong size: refused", !QueueNotification(&note));
+    note.struct_size = sizeof(note);
+    int accepted = 0;
+    for (int i = 0; i < SOH_NOTIFICATION_MAXIMUM_WAITING + 5; ++i) {
+        accepted += QueueNotification(&note) ? 1 : 0;
+    }
+    Check("only so many notifications wait", accepted == SOH_NOTIFICATION_MAXIMUM_WAITING);
+
     std::printf("%d failure(s)\n", g_failures);
     return g_failures ? 1 : 0;
 }

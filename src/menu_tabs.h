@@ -16,4 +16,7 @@ void InstallMenuTabs();
 bool RegisterPage(const char* tab, const char* page, SohMenuFn draw, void* user);
 bool IsValidKey(const char* name);
 
+// Behind notify: checks and keeps a copy until the next frame.
+bool QueueNotification(const SohNotification* notification);
+
 } // namespace soh_loader

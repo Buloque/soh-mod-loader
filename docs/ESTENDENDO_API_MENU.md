@@ -56,7 +56,7 @@ a declaração em `imgui.h`. Se não aparecer nenhum, a função não existe naq
 Em `include\soh_menu_api.h`, **depois do último campo** do `struct SohMenuApi`:
 
 ```cpp
-    // Added after image: test SOH_MENU_HAS(api, separator) before calling it.
+    // Added after notify: test SOH_MENU_HAS(api, separator) before calling it.
 
     // A horizontal line. Only inside a draw function.
     void (*separator)(void);
@@ -73,14 +73,14 @@ Em `src\menu_tabs.cpp`, no fim do `struct Build`:
 Em `kBuilds`, acrescente o número como **último valor** de cada jogo. No 9.3.2 o bloco passa a terminar assim:
 
 ```cpp
-      0x01004E90u, 0x012EEAD0u, 0x00DE7A70u, 0x012EAC00u, 0x00DE1AF0u,
+      0x00801720u,
       0x0100C850u },
 ```
 
 E no Co-op:
 
 ```cpp
-      0x017DBAA0u, 0x01B3D7B8u, 0x016A4F90u, 0x01B391D8u, 0x0169F090u,
+      0x00E7C3A0u,
       0x017E3560u },
 ```
 
@@ -113,7 +113,7 @@ void ApiSeparator() {
 Em `kApi`, acrescente como último item:
 
 ```cpp
-    &ApiCanvas,         &ApiImage,
+    &ApiNotify,
     &ApiSeparator,
 ```
 

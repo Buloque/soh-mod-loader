@@ -59,6 +59,16 @@ target_compile_definitions(miniz PRIVATE MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 target_compile_options(miniz PRIVATE /W4)
 target_link_libraries(version_proxy PRIVATE miniz)
 
+# Test driver for the zip handling (tests/test_package_loader.py).
+add_executable(package_loader_harness EXCLUDE_FROM_ALL
+    tests/package_loader_harness.cpp
+    src/package_loader.cpp
+)
+target_include_directories(package_loader_harness PRIVATE src)
+target_compile_features(package_loader_harness PRIVATE cxx_std_20)
+target_compile_definitions(package_loader_harness PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(package_loader_harness PRIVATE miniz)
+
 add_library(hello_plugin SHARED
     plugins/00_HelloWorld.cpp
 )

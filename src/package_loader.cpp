@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cwctype>
+#include <exception>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -41,13 +43,15 @@ std::wstring Utf8ToWide(const char* text) {
 }
 
 bool IsSafeZipEntry(const std::filesystem::path& relative) {
-    if (relative.empty() || relative.is_absolute() || relative.has_root_name()) {
+    // "\x" and "/x" are not absolute on Windows, but destination / "\x" still leaves the destination.
+    if (relative.empty() || relative.has_root_name() || relative.has_root_directory()) {
         return false;
     }
 
     for (const auto& component : relative) {
         const std::wstring part = component.wstring();
-        if (part.empty() || part == L"." || part == L".." || part.find(L':') != std::wstring::npos) {
+        // Windows drops trailing dots and spaces from names, so a name made only of them (".. ") is not allowed.
+        if (part.find_first_not_of(L". ") == std::wstring::npos || part.find(L':') != std::wstring::npos) {
             return false;
         }
     }
@@ -64,8 +68,11 @@ bool ExtractPackage(
     const std::filesystem::path& destination,
     const PackageLog& logger
 ) {
+    FILE* source = nullptr;
     mz_zip_archive zip{};
-    if (!mz_zip_reader_init_file(&zip, archive.string().c_str(), 0)) {
+    if (_wfopen_s(&source, archive.c_str(), L"rb") != 0 || !source ||
+        !mz_zip_reader_init_cfile(&zip, source, 0, 0)) {
+        if (source) std::fclose(source);
         Log(logger, L"Could not open mod package: " + archive.filename().wstring());
         return false;
     }
@@ -79,10 +86,14 @@ bool ExtractPackage(
             break;
         }
 
-        const std::wstring entry_name = Utf8ToWide(stat.m_filename);
+        std::wstring entry_name = Utf8ToWide(stat.m_filename);
+        // A directory entry ends with a separator, which would otherwise count as an empty name.
+        if (IsDirectoryEntry(stat) && !entry_name.empty()) {
+            entry_name.pop_back();
+        }
         const std::filesystem::path relative(entry_name);
         if (!IsSafeZipEntry(relative)) {
-            Log(logger, L"Rejected unsafe path in mod package: " + archive.filename().wstring());
+            Log(logger, L"Rejected unsafe path in mod package: " + archive.filename().wstring() + L": " + entry_name);
             ok = false;
             break;
         }
@@ -93,8 +104,15 @@ bool ExtractPackage(
             std::filesystem::create_directories(output, error);
         } else {
             std::filesystem::create_directories(output.parent_path(), error);
-            if (!error && !mz_zip_reader_extract_to_file(&zip, index, output.string().c_str(), 0)) {
+            FILE* target = nullptr;
+            if (!error && (_wfopen_s(&target, output.c_str(), L"wb") != 0 || !target)) {
                 error = std::make_error_code(std::errc::io_error);
+            }
+            if (target) {
+                const bool extracted = mz_zip_reader_extract_to_cfile(&zip, index, target, 0);
+                if (std::fclose(target) != 0 || !extracted) {
+                    error = std::make_error_code(std::errc::io_error);
+                }
             }
         }
 
@@ -106,6 +124,7 @@ bool ExtractPackage(
     }
 
     mz_zip_reader_end(&zip);
+    std::fclose(source);
     if (!ok) {
         std::error_code ignored;
         std::filesystem::remove_all(destination, ignored);
@@ -162,7 +181,7 @@ std::vector<std::filesystem::path> DiscoverPackagedPlugins(
     std::sort(archives.begin(), archives.end());
 
     std::vector<std::filesystem::path> plugins;
-    for (const auto& archive : archives) {
+    for (const auto& archive : archives) try {
         const std::filesystem::path extracted = cache_directory / MakeCacheName(archive);
         if (!ExtractPackage(archive, extracted, logger)) {
             continue;
@@ -184,6 +203,8 @@ std::vector<std::filesystem::path> DiscoverPackagedPlugins(
         std::sort(package_plugins.begin(), package_plugins.end());
         plugins.insert(plugins.end(), package_plugins.begin(), package_plugins.end());
         Log(logger, L"Extracted mod package: " + archive.filename().wstring());
+    } catch (const std::exception&) {
+        Log(logger, L"Skipped mod package after an error: " + archive.filename().wstring());
     }
 
     return plugins;

@@ -28,7 +28,8 @@ private:
 
 // Writes a jump to detour at the start of target and returns in next what the detour must call.
 // Works on the original bytes (prologue) or on top of the jump another mod already wrote there
-// (ff 25 00 00 00 00 <address>). Anything else is left alone and returns false.
+// (ff 25 00 00 00 00 <address>, or 48 b8 <address> ff e0). Anything else is left alone and returns false.
+// A prologue has 12 to 32 bytes; below 14 the shorter of the two jumps is written.
 bool HookFunction(unsigned char* target, const unsigned char* prologue, std::size_t length, void* detour, void** next);
 
 // Call after every plugin was initialized and before the game starts.

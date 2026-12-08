@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(SoHModLoader
-    VERSION 1.1.0
+    VERSION 1.2.0
     DESCRIPTION "Minimal external plugin loader skeleton for Ship of Harkinian"
     LANGUAGES C CXX
 )
@@ -17,6 +17,8 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# The menu functions take std::string and std::function, so the runtime must match the game's (static, /MT).
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_library(soh_plugin_api INTERFACE)
 target_include_directories(soh_plugin_api INTERFACE
@@ -25,6 +27,7 @@ target_include_directories(soh_plugin_api INTERFACE
 
 add_library(version_proxy SHARED
     src/version_proxy.cpp
+    src/menu_tabs.cpp
     src/mod_list.cpp
     src/package_loader.cpp
     src/version_proxy.def
@@ -79,6 +82,41 @@ target_include_directories(mod_list_test PRIVATE src)
 target_compile_features(mod_list_test PRIVATE cxx_std_20)
 target_compile_definitions(mod_list_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(mod_list_test PRIVATE /W4 /EHsc /permissive-)
+
+add_executable(menu_tabs_test EXCLUDE_FROM_ALL
+    tests/menu_tabs_test.cpp
+    src/menu_tabs.cpp
+    src/mod_list.cpp
+)
+target_include_directories(menu_tabs_test PRIVATE src include)
+target_compile_features(menu_tabs_test PRIVATE cxx_std_20)
+target_compile_definitions(menu_tabs_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(menu_tabs_test PRIVATE /W4 /EHsc /permissive-)
+
+# Example of include/soh_menu_api.h, and a badly behaved mod to test the loader in the game.
+add_library(menu_example_plugin SHARED plugins/04_MenuExample.cpp)
+set_target_properties(menu_example_plugin PROPERTIES
+    OUTPUT_NAME "04_MenuExample"
+    PREFIX ""
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/menu-example/plugins"
+)
+add_library(menu_bad_plugin SHARED EXCLUDE_FROM_ALL tests/menu_bad_plugin.cpp)
+set_target_properties(menu_bad_plugin PROPERTIES
+    OUTPUT_NAME "90_MenuBadMod"
+    PREFIX ""
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/menu-tests"
+)
+add_library(menu_second_plugin SHARED EXCLUDE_FROM_ALL tests/menu_second_plugin.cpp)
+set_target_properties(menu_second_plugin PROPERTIES
+    OUTPUT_NAME "70_MenuSecond"
+    PREFIX ""
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/menu-tests"
+)
+foreach(target menu_example_plugin menu_bad_plugin menu_second_plugin)
+    target_compile_definitions(${target} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(${target} PRIVATE /W4 /EHsc /permissive-)
+    target_link_libraries(${target} PRIVATE soh_plugin_api)
+endforeach()
 
 add_library(hello_plugin SHARED
     plugins/00_HelloWorld.cpp

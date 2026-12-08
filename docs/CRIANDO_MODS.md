@@ -14,7 +14,8 @@ Um mod é uma DLL x64 do Windows que o loader carrega dentro do processo do `soh
 
 ## O que o loader **não** faz
 
-- Não dá acesso a funções ou estruturas do jogo: não há API de jogador, câmera, itens ou menus.
+- Não dá acesso a funções ou estruturas do jogo: não há API de jogador, câmera ou itens. Para o menu,
+  veja [Criar uma aba no menu Esc](#criar-uma-aba-no-menu-esc).
 - Não executa Lua. `scripts/autorun/example.lua` é só um marcador para o futuro.
 - Não lê `mod.json`.
 - Não chama `SohPluginShutdown`. Os plugins ficam carregados até o processo terminar.
@@ -88,6 +89,262 @@ meu-mod.zip
     └── 50_MeuMod.dll
 ```
 
+## Criar uma aba no menu Esc
+
+O loader monta as abas do seu mod no menu Esc. O seu mod não usa endereços do jogo, e a mesma DLL serve no Ship 9.3.2
+oficial e no Ocarina Story Co-op v1.0.5. Precisa do loader **1.2.0 ou mais novo**.
+
+### Passo a passo
+
+**1. Monte a pasta do mod** com os dois headers deste repositório:
+
+```text
+MeuMenu\
+├── CMakeLists.txt
+├── MeuMenu.cpp
+└── include\
+    ├── soh_plugin_api.h
+    └── soh_menu_api.h
+```
+
+**2. `MeuMenu.cpp`:**
+
+```cpp
+#include <cstdio>
+
+#include "soh_menu_api.h"
+#include "soh_plugin_api.h"
+
+namespace {
+
+// Nome do mod nos valores salvos: gMods.MeuMenu.<chave>
+constexpr char kMod[] = "MeuMenu";
+
+const SohMenuApi* gMenu = nullptr;
+
+// O loader chama esta funcao a cada quadro enquanto a pagina esta na tela.
+void DesenharOpcoes(void*) {
+    int ligado = gMenu->get_int(kMod, "Ligado", 0);
+    if (gMenu->checkbox("Ligado", &ligado)) {
+        gMenu->set_int(kMod, "Ligado", ligado);
+    }
+
+    int velocidade = gMenu->get_int(kMod, "Velocidade", 50);
+    if (gMenu->slider_int("Velocidade", &velocidade, 0, 100)) {
+        gMenu->set_int(kMod, "Velocidade", velocidade);
+    }
+
+    int modo = gMenu->get_int(kMod, "Modo", 0);
+    if (gMenu->combo("Modo", &modo, "Normal\0Dificil\0")) {
+        gMenu->set_int(kMod, "Modo", modo);
+    }
+
+    char nome[32];
+    std::snprintf(nome, sizeof(nome), "%s", gMenu->get_string(kMod, "Nome", ""));
+    if (gMenu->input_text("Nome", nome, sizeof(nome))) {
+        gMenu->set_string(kMod, "Nome", nome);
+    }
+
+    if (gMenu->button("Voltar ao padrao")) {
+        gMenu->set_int(kMod, "Ligado", 0);
+        gMenu->set_int(kMod, "Velocidade", 50);
+        gMenu->set_int(kMod, "Modo", 0);
+        gMenu->set_string(kMod, "Nome", "");
+    }
+    gMenu->text("Os valores ficam salvos.");
+}
+
+} // namespace
+
+extern "C" __declspec(dllexport) bool SohPluginInitialize(const SohPluginContext* context) {
+    if (!context || context->api_version != SOH_PLUGIN_API_VERSION) {
+        return false;
+    }
+    gMenu = SohGetMenuApi();
+    if (gMenu) {
+        gMenu->add_page("Meu Menu", "Opcoes", &DesenharOpcoes, nullptr);
+    }
+    return true; // sem menu, o resto do mod continua funcionando
+}
+```
+
+**3. `CMakeLists.txt`:**
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(MeuMenu CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
+add_library(50_MeuMenu SHARED MeuMenu.cpp)
+target_include_directories(50_MeuMenu PRIVATE include)
+```
+
+**4. Compile**, dentro da pasta `MeuMenu`:
+
+```powershell
+cmake -S . -B build -A x64
+```
+
+```powershell
+cmake --build build --config Release
+```
+
+**5. Instale e teste:** copie `build\Release\50_MeuMenu.dll` para `plugins\` na pasta do jogo (com o `version.dll` do
+loader ao lado do `soh.exe`), abra o jogo e aperte Esc. A aba **Meu Menu** aparece no topo, antes de **Dev Tools**.
+
+Um exemplo maior está em [`plugins/04_MenuExample.cpp`](../plugins/04_MenuExample.cpp).
+
+### Onde a página aparece
+
+`add_page(aba, pagina, desenhar, dado)` cria a aba lateral `pagina` dentro da aba do topo `aba`. O `dado` é um ponteiro
+seu, devolvido para a função de desenho.
+
+| `aba` | Resultado |
+| --- | --- |
+| Um nome novo | Cria uma aba no topo. Dois mods podem usar a mesma, com páginas diferentes. |
+| `Settings`, `Enhancements`, `Randomizer` ou `Network` | A página entra numa aba do jogo. |
+| `Dev Tools` | Recusada. |
+
+`add_page` devolve `0` e o motivo vai para o log quando:
+
+- foi chamada fora do `SohPluginInitialize`;
+- o nome está vazio ou passa de 32 caracteres;
+- o jogo já tem uma página com esse nome naquela aba (no 9.3.2 ou no Co-op);
+- outro mod já registrou o mesmo par de aba e página.
+
+### Controles
+
+Só funcionam dentro da função de desenho. Tirando o texto, cada um devolve `1` no quadro em que foi usado.
+
+| Função | Controle |
+| --- | --- |
+| `text(texto)` | Texto |
+| `checkbox(rotulo, &valor)` | Caixa de marcar (`0` ou `1`) |
+| `slider_int(rotulo, &valor, minimo, maximo)` | Deslizante de números inteiros |
+| `combo(rotulo, &indice, "Um\0Dois\0")` | Lista; cada item termina em `\0` |
+| `button(rotulo)` | Botão |
+| `input_text(rotulo, buffer, tamanho)` | Campo de texto |
+| `canvas(largura, altura, fundo, pontos, cores, quantos)` | Quadro com triângulos preenchidos |
+| `image(nome, rgba, largura, altura, revisao, largura_na_tela, altura_na_tela)` | Imagem sua |
+
+O `canvas` é mais novo que os outros: confira `SOH_MENU_HAS(gMenu, canvas)` antes de chamar. Ele não devolve nada.
+`pontos` tem 6 números por triângulo (x e y dos três cantos, a partir do canto superior esquerdo do quadro), `cores`
+tem um valor `0xAABBGGRR` por triângulo, e eles são desenhados na ordem dada. O que passa da borda é cortado.
+
+`image(nome, rgba, largura, altura, revisao, largura_na_tela, altura_na_tela)` mostra uma imagem sua (4 bytes por
+ponto, linhas de cima para baixo). Confira `SOH_MENU_HAS(gMenu, image)`. Chame a cada quadro e aumente `revisao` quando
+os pontos mudarem: só aí a imagem é enviada de novo. Comece o `nome` com o nome do seu mod. Se devolver `0`, nada foi
+mostrado; desenhe outra coisa (com `canvas`, por exemplo).
+
+Dois controles da mesma página precisam de rótulos diferentes. `"Nome##2"` aparece como `Nome`.
+
+### Desenhar triângulos e imagens
+
+Este mod é completo. Ele mostra um degradê que muda com um deslizante e, num loader que só tem o `canvas`, mostra um
+triângulo no lugar. Troque o `MeuMenu.cpp` do passo a passo por este e compile do mesmo jeito.
+
+```cpp
+#include <cstdint>
+#include <vector>
+
+#include "soh_menu_api.h"
+#include "soh_plugin_api.h"
+
+namespace {
+
+constexpr int kLado = 128; // pontos da imagem
+const SohMenuApi* gMenu = nullptr;
+
+std::vector<std::uint8_t> gPontos(kLado * kLado * 4); // vermelho, verde, azul, opacidade
+std::uint32_t gRevisao = 0;
+int gAzulDesenhado = -1;
+
+void Pintar(int azul) {
+    for (int y = 0; y < kLado; ++y) {
+        for (int x = 0; x < kLado; ++x) {
+            std::uint8_t* ponto = &gPontos[(y * kLado + x) * 4];
+            ponto[0] = static_cast<std::uint8_t>(x * 2);
+            ponto[1] = static_cast<std::uint8_t>(y * 2);
+            ponto[2] = static_cast<std::uint8_t>(azul);
+            ponto[3] = 255;
+        }
+    }
+    gAzulDesenhado = azul;
+    ++gRevisao; // avisa o loader de que a imagem mudou
+}
+
+void Desenhar(void*) {
+    if (!SOH_MENU_HAS(gMenu, canvas)) {
+        gMenu->text("Atualize o SoH Mod Loader.");
+        return;
+    }
+    int azul = gMenu->get_int("MeuMenu", "Azul", 128);
+    if (gMenu->slider_int("Azul", &azul, 0, 255)) {
+        gMenu->set_int("MeuMenu", "Azul", azul);
+    }
+    if (SOH_MENU_HAS(gMenu, image)) {
+        if (azul != gAzulDesenhado) {
+            Pintar(azul);
+        }
+        // A imagem de 128 pontos é esticada para 256 na tela.
+        if (gMenu->image("MeuMenu", gPontos.data(), kLado, kLado, gRevisao, 256.0f, 256.0f)) {
+            return;
+        }
+    }
+    // x e y dos três cantos; a cor é 0xAABBGGRR.
+    const float cantos[] = { 128, 20, 236, 236, 20, 236 };
+    const std::uint32_t cores[] = { 0xFF00C0FF };
+    gMenu->canvas(256.0f, 256.0f, 0xFF202020, cantos, cores, 1);
+}
+
+} // namespace
+
+extern "C" __declspec(dllexport) std::uint32_t SohPluginApiVersion() {
+    return SOH_PLUGIN_API_VERSION;
+}
+
+extern "C" __declspec(dllexport) bool SohPluginInitialize(const SohPluginContext*) {
+    gMenu = SohGetMenuApi();
+    if (gMenu) {
+        gMenu->add_page("Meu Mod", "Desenho", &Desenhar, nullptr);
+    }
+    return true;
+}
+```
+
+Falta um controle que a tabela não tem (uma cor, um número com vírgula)? Veja
+[Estendendo a API do menu](ESTENDENDO_API_MENU.md).
+
+### Valores salvos
+
+- Ficam no `shipofharkinian.json`, em `gMods.<mod>.<chave>`. O loader grava o arquivo.
+- `<mod>` e `<chave>` aceitam letras sem acento, números, `_` e `-`.
+- Só podem ser lidos depois que o jogo começou: dentro do `SohPluginInitialize`, `get_int` devolve o valor padrão e
+  `set_int` não faz nada. Para aplicar o valor salvo na abertura, use `on_ready`:
+
+```cpp
+void AoComecar(void*) {
+    bool ligado = gMenu->get_int(kMod, "Ligado", 0) != 0;
+    // aplique o valor aqui
+}
+
+// dentro do SohPluginInitialize, junto do add_page:
+gMenu->on_ready(&AoComecar, nullptr);
+```
+
+- O texto devolvido por `get_string` só vale até a próxima chamada: copie.
+- Se o seu mod usa os valores em outra thread, guarde uma cópia sua, atualizada no `on_ready` e quando o controle mudar.
+
+### Limites
+
+- A busca do menu encontra pelo nome da aba ou da página, não pelo nome do controle.
+- Textos com acento não foram testados.
+- Os controles têm a aparência padrão do ImGui, mais simples que a das opções do Ship.
+- Em um `soh.exe` que o loader não conhece, `SohGetMenuApi()` devolve `NULL`.
+- Se a função de desenho der erro (um ponteiro inválido, por exemplo), só aquela página é desligada até o jogo fechar.
+  Um laço sem fim trava o jogo inteiro.
+- Ao fechar o jogo com a sua aba do topo selecionada, ele reabre em **Settings**. Assim, remover o mod não quebra o menu.
+
 ## Mostrar o nome do mod no menu do jogo
 
 O loader (1.1.0 ou mais recente) mostra no menu do jogo (Esc > Settings > General > About) **MOD LOADED:** e o nome
@@ -150,9 +407,10 @@ Cuidados que essa técnica pede:
 - **Não mude o tamanho de estruturas** que o jogo aloca.
 - **Não distribua** o `.pdb`, o `soh.exe` ou arquivos de assets do jogo.
 
-## Criar ou mudar opções no menu Esc
+## Mudar o menu que já existe
 
-O loader não tem API de menu, mas há dois caminhos:
+Para criar abas e opções novas, use a [API de menu](#criar-uma-aba-no-menu-esc). Para colocar controles no meio de uma
+tela do jogo ou mudar uma opção existente, há dois caminhos avançados:
 
 | Caminho | Serve para | Onde o valor fica |
 | --- | --- | --- |

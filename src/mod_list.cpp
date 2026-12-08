@@ -31,6 +31,7 @@ constexpr Build kBuilds[] = {
 
 constexpr std::size_t kJumpSize = 14; // jmp qword ptr [rip+0]; <address>
 constexpr unsigned char kJump[6] = { 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00 };
+constexpr std::size_t kShortJumpSize = 12; // mov rax, <address>; jmp rax (rax carries no argument)
 constexpr std::size_t kTypeOffset = 0x28; // WidgetInfo: std::string name; const char* cVar; WidgetType type;
 
 // Menu::MenuDrawItem takes (this, widget, color) in 9.3.2 and (this, widget, width, color) in Co-op.
@@ -129,6 +130,10 @@ void WriteJump(unsigned char* destination, const void* address) {
     std::memcpy(destination + sizeof(kJump), &address, sizeof(address));
 }
 
+bool IsShortJump(const unsigned char* code) {
+    return code[0] == 0x48 && code[1] == 0xB8 && code[10] == 0xFF && code[11] == 0xE0;
+}
+
 } // namespace
 
 bool AboutTracker::OnWidget(const char* name, int type, std::uint32_t game_versions) {
@@ -167,7 +172,7 @@ bool AboutTracker::OnWidget(const char* name, int type, std::uint32_t game_versi
 }
 
 bool HookFunction(unsigned char* target, const unsigned char* prologue, std::size_t length, void* detour, void** next) {
-    if (length < kJumpSize || length > 32) {
+    if (length < kShortJumpSize || length > 32) {
         return false;
     }
 
@@ -176,6 +181,11 @@ bool HookFunction(unsigned char* target, const unsigned char* prologue, std::siz
         std::memcpy(next, target + sizeof(kJump), sizeof(*next));
         const auto* address = reinterpret_cast<const unsigned char*>(&detour);
         return WriteCode(target + sizeof(kJump), address, sizeof(detour));
+    }
+
+    if (IsShortJump(target)) {
+        std::memcpy(next, target + 2, sizeof(*next));
+        return WriteCode(target + 2, reinterpret_cast<const unsigned char*>(&detour), sizeof(detour));
     }
 
     if (std::memcmp(target, prologue, length) != 0) {
@@ -193,7 +203,15 @@ bool HookFunction(unsigned char* target, const unsigned char* prologue, std::siz
 
     unsigned char patch[32];
     std::memset(patch, 0x90, sizeof(patch));
-    WriteJump(patch, detour);
+    if (length >= kJumpSize) {
+        WriteJump(patch, detour);
+    } else {
+        patch[0] = 0x48;
+        patch[1] = 0xB8;
+        std::memcpy(patch + 2, &detour, sizeof(detour));
+        patch[10] = 0xFF;
+        patch[11] = 0xE0;
+    }
     if (!WriteCode(target, patch, length)) {
         VirtualFree(trampoline, 0, MEM_RELEASE);
         *next = nullptr;

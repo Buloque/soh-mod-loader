@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "menu_tabs.h"
 #include "mod_list.h"
 #include "package_loader.h"
 #include "soh_plugin_api.h"
@@ -156,9 +157,11 @@ bool WriteEntry(const unsigned char* bytes) {
 
 DWORD WINAPI StartPluginsThenGame(void* parameter) {
     WriteEntry(g_entry_bytes);
+    soh_loader::OpenMenuRegistration(&PluginLog);
     LoaderThread(nullptr);
     // After the plugins, so a mod that hooks the same menu function finds its original bytes.
     soh_loader::InstallModList(&PluginLog);
+    soh_loader::InstallMenuTabs();
     return reinterpret_cast<EntryPoint>(g_entry)(parameter);
 }
 

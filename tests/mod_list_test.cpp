@@ -112,6 +112,20 @@ void HookTests() {
     Check(!soh_loader::HookFunction(foreign, prologue, sizeof(prologue), reinterpret_cast<void*>(&LoaderDetour), &next)
               && foreign[0] == 0xE9 && foreign[1] == 0x90,
           "unknown bytes are left alone");
+
+    // 13 bytes of prologue (Co-op's menu function): the 12-byte jump.
+    unsigned char* tight = MakeFunction();
+    std::memmove(tight + 13, tight + 14, 5);
+    Check(soh_loader::HookFunction(tight, prologue, 13, reinterpret_cast<void*>(&OtherDetour),
+                                   reinterpret_cast<void**>(&g_other_next)),
+          "hook a short prologue");
+    Check(soh_loader::HookFunction(tight, prologue, 13, reinterpret_cast<void*>(&LoaderDetour),
+                                   reinterpret_cast<void**>(&g_loader_next)),
+          "hook on top of a short jump");
+    g_calls.clear();
+    Check(reinterpret_cast<Function>(tight)(1) == 112 && g_calls == "loader;other;", "short prologue: all three run");
+    Check(!soh_loader::HookFunction(MakeFunction(), prologue, 11, reinterpret_cast<void*>(&LoaderDetour), &next),
+          "a prologue too short is refused");
 }
 
 void Log(const wchar_t* message) {

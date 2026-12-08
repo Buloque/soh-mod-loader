@@ -90,8 +90,8 @@ meu-mod.zip
 
 ## Mostrar o nome do mod no menu do jogo
 
-Com o [Vanilla Mouse/Keyboard](https://github.com/Buloque/vanilla-mouse-keyboard) instalado, o menu do jogo
-(Esc > Settings > General > About) mostra **MOD LOADED:** e o nome de cada mod que se registrou. Para entrar na lista,
+O loader (1.1.0 ou mais recente) mostra no menu do jogo (Esc > Settings > General > About) **MOD LOADED:** e o nome
+de cada mod que se registrou. Para entrar na lista,
 acrescente o nome à variável de ambiente `SOH_MODLOADER_MODS`, separando os nomes por `;`, dentro do
 `SohPluginInitialize`:
 
@@ -110,8 +110,9 @@ SetEnvironmentVariableW(L"SOH_MODLOADER_MODS", nomes.c_str());
 
 - **Acrescente, não substitua**, senão você apaga o nome dos outros mods.
 - **Use nomes sem acento**, porque o texto pode sair quebrado no menu.
-- **Quem desenha a lista é o Vanilla Mouse/Keyboard, não o loader.** Sem ele, nada aparece no menu, e o seu mod
-  funciona do mesmo jeito.
+- **Quem desenha a lista é o loader.** Não precisa de nenhum outro mod.
+- **A lista só aparece no Ship 9.3.2 oficial e no Ocarina Story Co-op v1.0.5.** Em outro `soh.exe` o loader carrega os
+  mods normalmente e não mexe no menu.
 - **Nada fica gravado.** A lista é montada de novo a cada abertura: um mod removido some dela.
 
 ## Dicas
@@ -185,6 +186,13 @@ Settings > General, nas duas versões da tabela, então a sua seção aparece no
 O último argumento é a **cor do tema**, não um indicador de busca: não filtre por ele. Para outra versão, tire os
 endereços e a assinatura do `soh.pdb` do mesmo build. O release oficial do Ship traz `debug\soh.pdb`; o zip do Co-op
 não traz (o artefato Windows do GitHub Actions do projeto traz, enquanto não expira).
+
+**O loader também desvia `MenuDrawItem`**, para desenhar a lista de mods. Ele faz isso depois do
+`SohPluginInitialize` de todos os plugins e encadeia no desvio que encontrar, então:
+
+- **Instale o seu desvio dentro do `SohPluginInitialize`.** Mais tarde, os primeiros bytes já não são os originais.
+- **Use o salto de 14 bytes do exemplo** (`FF 25 00 00 00 00` e o endereço). Com outro tipo de salto no começo da
+  função, o loader não mexe nela e a lista não aparece.
 
 **3. Exemplo completo** para o 9.3.2 oficial. Compile como no
 primeiro mod:

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(SoHModLoader
-    VERSION 0.1.0
+    VERSION 1.1.0
     DESCRIPTION "Minimal external plugin loader skeleton for Ship of Harkinian"
     LANGUAGES C CXX
 )
@@ -25,6 +25,7 @@ target_include_directories(soh_plugin_api INTERFACE
 
 add_library(version_proxy SHARED
     src/version_proxy.cpp
+    src/mod_list.cpp
     src/package_loader.cpp
     src/version_proxy.def
 )
@@ -68,6 +69,16 @@ target_include_directories(package_loader_harness PRIVATE src)
 target_compile_features(package_loader_harness PRIVATE cxx_std_20)
 target_compile_definitions(package_loader_harness PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(package_loader_harness PRIVATE miniz)
+
+# Tests of the mod list drawn in the game menu.
+add_executable(mod_list_test EXCLUDE_FROM_ALL
+    tests/mod_list_test.cpp
+    src/mod_list.cpp
+)
+target_include_directories(mod_list_test PRIVATE src)
+target_compile_features(mod_list_test PRIVATE cxx_std_20)
+target_compile_definitions(mod_list_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(mod_list_test PRIVATE /W4 /EHsc /permissive-)
 
 add_library(hello_plugin SHARED
     plugins/00_HelloWorld.cpp

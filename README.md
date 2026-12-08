@@ -9,6 +9,10 @@
 Um `version.dll` colocado ao lado do `soh.exe` carrega as DLLs de `plugins\` e os pacotes `mods\*.zip`. O `soh.exe`
 não é alterado.
 
+No menu do jogo, **Esc > Settings > General > About** mostra **MOD LOADED:** e o nome dos mods carregados. Isso
+funciona no Ship of Harkinian 9.3.2 oficial e no Ocarina Story Co-op v1.0.5; em outras versões os mods carregam do
+mesmo jeito, só sem a lista. Se você usa o Vanilla Mouse/Keyboard, não precisa dele para ver a lista.
+
 ## Instalar
 
 1. Baixe o zip na página de [Releases](https://github.com/Buloque/soh-mod-loader/releases/latest).
